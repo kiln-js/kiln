@@ -1,0 +1,28 @@
+{
+    "name": "@kiln-js/cli",
+    "version": "0.1.5",
+    "type": "module",
+    "bin": {
+        "kiln": "./dist/index.js"
+    },
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "build": "bun build ./src/index.ts --outdir ./dist --target bun --packages external --banner '#!/usr/bin/env bun' && tsc -p tsconfig.json --emitDeclarationOnly",
+        "typecheck": "tsc -p tsconfig.json --noEmit"
+    },
+    "dependencies": {
+        "@kiln-js/adapter-vercel": "*",
+        "@kiln-js/core": "*",
+        "@kiln-js/server": "*",
+        "@kiln-js/vite-plugin": "*",
+        "cac": "^6.7.14",
+        "inquirer": "^9.3.7",
+        "vite": "5.4.21"
+    },
+    "devDependencies": {
+        "@types/inquirer": "^9.0.7",
+        "@types/node": "^22.0.0"
+    }
+}

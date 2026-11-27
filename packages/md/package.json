@@ -1,0 +1,49 @@
+{
+    "name": "@kiln-js/md",
+    "version": "0.1.2",
+    "description": "Markdown pages for Kiln with customizable tag components",
+    "license": "MIT",
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        },
+        "./runtime": {
+            "types": "./dist/runtime.d.ts",
+            "import": "./dist/runtime.js"
+        }
+    },
+    "files": [
+        "dist",
+        "README.md"
+    ],
+    "keywords": [
+        "kiln",
+        "markdown",
+        "mdx",
+        "react",
+        "ssr"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "build": "bun build ./src/index.ts ./src/runtime.ts --outdir ./dist --target bun --packages external && tsc -p tsconfig.json --emitDeclarationOnly",
+        "typecheck": "tsc -p tsconfig.json --noEmit",
+        "prepublishOnly": "bun run build"
+    },
+    "dependencies": {
+        "marked": "^14.1.2"
+    },
+    "peerDependencies": {
+        "react": ">=18",
+        "vite": ">=5"
+    },
+    "devDependencies": {
+        "@types/node": "^22.0.0",
+        "@types/react": "^18.3.0",
+        "react": "^18.3.1",
+        "vite": "5.4.21"
+    }
+}

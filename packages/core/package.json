@@ -1,0 +1,31 @@
+{
+    "name": "@kiln-js/core",
+    "version": "0.1.4",
+    "type": "module",
+    "files": [
+        "dist"
+    ],
+    "peerDependencies": {
+        "react": "\u003e=18"
+    },
+    "devDependencies": {
+        "@types/node": "^26.6.11",
+        "@types/react": "^18.3.0",
+        "react": "^18.3.1"
+    },
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        },
+        "./scan": {
+            "types": "./dist/scan.d.ts",
+            "import": "./dist/scan.js"
+        }
+    },
+    "scripts": {
+        "build": "bun build ./src/index.ts ./src/scan.ts --outdir ./dist --target bun --external react --external react-dom \u0026\u0026 tsc -p tsconfig.json --emitDeclarationOnly",
+        "test": "bun test",
+        "typecheck": "tsc -p tsconfig.json --noEmit"
+    }
+}
