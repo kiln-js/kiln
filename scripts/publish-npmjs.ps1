@@ -23,7 +23,22 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 
 # Folder names in packages/. Dependencies first, so each package's
 # dependencies exist on npm before it. Keep in sync with release.ps1.
-$allPackages = @("core", "vite-plugin", "server", "testing", "db", "image", "cache", "client", "adapter-vercel", "cli", "md", "auth")
+$allPackages = @(
+  "core",
+  "vite-plugin",
+  "server",
+  "testing",
+  "db",
+  "image",
+  "cache",
+  "client",
+  "adapter-vercel",
+  "adapter-bun",
+  "adapter-node",
+  "cli",
+  "md",
+  "auth"
+)
 
 $packages = @()
 $dirs = @{}
