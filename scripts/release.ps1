@@ -67,6 +67,37 @@ function Quiet([string]$command) {
   return ($LASTEXITCODE -eq 0)
 }
 
+# Release bodies come from CHANGELOG.md, so the notes match what the source
+# download ships. --generate-notes cannot see the split repositories' history
+# after a force push.
+$changelogPath = Join-Path $root "CHANGELOG.md"
+$changelogText = if (Test-Path $changelogPath) { [System.IO.File]::ReadAllText($changelogPath) } else { "" }
+
+function Get-ReleaseNotes([string]$version, [string]$name) {
+  $escaped = [regex]::Escape($version)
+  $pattern = "(?ms)^##\s*\[?$escaped\]?(?=\s|$)[^\r\n]*\r?\n.*?(?=^##\s|\z)"
+  $match = [regex]::Match($changelogText, $pattern)
+  $section = if ($match.Success) {
+    $match.Value.Trim()
+  } else {
+    "See CHANGELOG.md for the changes in $version."
+  }
+
+  return @(
+    "## $name $version",
+    "",
+    "Part of the Kiln $version release. Full notes are in [CHANGELOG.md](CHANGELOG.md).",
+    "",
+    $section
+  ) -join "`n"
+}
+
+function Write-ReleaseNotesFile([string]$version, [string]$name) {
+  $file = Join-Path $env:TEMP "kiln-$($name.Replace('/', '-'))-$version-notes.md"
+  [System.IO.File]::WriteAllText($file, ((Get-ReleaseNotes $version $name) + "`n"), $utf8)
+  return $file
+}
+
 # ---- Checks -----------------------------------------------------------------
 
 Step "Checking the release"
@@ -177,7 +208,12 @@ if ($isPrerelease) { $prereleaseFlag = @("--prerelease") }
 if (Quiet "gh release view $tag --repo $Org/kiln") {
   Note "$Org/kiln already has $tag"
 } else {
-  Run "gh" (@("release", "create", $tag, "--repo", "$Org/kiln", "--title", "Kiln $tag", "--generate-notes") + $prereleaseFlag)
+  $notesFile = Write-ReleaseNotesFile $Version "Kiln"
+  try {
+    Run "gh" (@("release", "create", $tag, "--repo", "$Org/kiln", "--title", "Kiln $tag", "--notes-file", $notesFile) + $prereleaseFlag)
+  } finally {
+    Remove-Item $notesFile -Force -ErrorAction SilentlyContinue
+  }
   Note "$Org/kiln $tag"
 }
 
@@ -188,7 +224,12 @@ if ($Repos) {
       Note "$repo already has $tag"
       continue
     }
-    Run "gh" (@("release", "create", $tag, "--repo", $repo, "--target", "main", "--title", "$p $tag", "--generate-notes") + $prereleaseFlag)
+    $notesFile = Write-ReleaseNotesFile $Version $p
+    try {
+      Run "gh" (@("release", "create", $tag, "--repo", $repo, "--target", "main", "--title", "$p $tag", "--notes-file", $notesFile) + $prereleaseFlag)
+    } finally {
+      Remove-Item $notesFile -Force -ErrorAction SilentlyContinue
+    }
     Note "$repo $tag"
   }
 }

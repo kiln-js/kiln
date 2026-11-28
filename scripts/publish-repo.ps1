@@ -7,7 +7,12 @@
 #   3. creates the GitHub repository if it does not exist
 #   4. writes a standalone package.json, tsconfig, .gitignore, and publish workflow
 #   5. pushes the result to the repository's main branch
-#   6. optionally publishes the package to npm (-PublishNpm)
+#   6. creates a GitHub release (and tag) for the package version (-SkipRelease to opt out)
+#   7. optionally publishes the package to npm (-PublishNpm)
+#
+# Each split repository gets a CHANGELOG.md generated from the monorepo
+# CHANGELOG.md, so anyone downloading the source can see which version it is.
+# The monorepo release for the same version is created too.
 #
 # To add a new repository: add a line to $packages below, and (optionally)
 # a README snippet to $snippets. Packages without a snippet get a generic README.
@@ -30,7 +35,8 @@ param(
   [string]$Scope = "@kiln-js",
   [string[]]$Only,
   [string]$CommitMessage = "chore: publish {name}",
-  [switch]$PublishNpm
+  [switch]$PublishNpm,
+  [switch]$SkipRelease
 )
 
 $ErrorActionPreference = "Stop"
@@ -58,6 +64,57 @@ function Test-Native([string]$command) {
 # Builds a fenced code block from a language and a list of lines.
 function Fenced([string]$lang, [string[]]$lines) {
   return (@("$fence$lang") + $lines + @($fence)) -join "`n"
+}
+
+# The monorepo changelog is the source of truth for every split repository.
+$changelogPath = Join-Path $root "CHANGELOG.md"
+$changelogText = if (Test-Path $changelogPath) { [System.IO.File]::ReadAllText($changelogPath) } else { "" }
+
+# Builds a CHANGELOG.md for a split repository. It repeats the full framework
+# changelog and says which package version this checkout contains, so a source
+# download is self-describing even for packages with no package-specific notes.
+function New-Changelog($json) {
+  $body = $changelogText.Trim()
+  if (-not $body) {
+    $body = "No changelog entries have been recorded yet."
+  } else {
+    $body = $body -replace '(?s)^\s*#\s*Changelog\s*\r?\n', ''
+    $body = $body.Trim()
+  }
+
+  $intro = @(
+    "# Changelog",
+    "",
+    "This repository is part of the [Kiln](https://github.com/$Org/kiln) monorepo and",
+    "is released in lockstep with it. This checkout is **$($json.name) $($json.version)**.",
+    "",
+    "The full framework changelog follows.",
+    "",
+    "---",
+    ""
+  ) -join "`n"
+
+  return $intro + "`n" + $body + "`n"
+}
+
+# Pulls one version's section out of the changelog for a GitHub release body.
+function Get-ReleaseNotes([string]$version, [string]$name) {
+  $escaped = [regex]::Escape($version)
+  $pattern = "(?ms)^##\s*\[?$escaped\]?(?=\s|$)[^\r\n]*\r?\n.*?(?=^##\s|\z)"
+  $match = [regex]::Match($changelogText, $pattern)
+  $section = if ($match.Success) {
+    $match.Value.Trim()
+  } else {
+    "See CHANGELOG.md for the changes in $version."
+  }
+
+  return @(
+    "## $name $version",
+    "",
+    "Part of the Kiln $version release. Full notes are in [CHANGELOG.md](CHANGELOG.md).",
+    "",
+    $section
+  ) -join "`n"
 }
 
 # ---------------------------------------------------------------------------
@@ -528,24 +585,28 @@ foreach ($p in $selected) {
   $json = $meta[$folder]
   $prefix = "packages/$folder"
   $readmeRel = "$prefix/README.md"
+  $changelogRel = "$prefix/CHANGELOG.md"
   $slug = "$Org/$repo"
 
   Step "$($json.name)  ->  github.com/$slug"
 
-  # 1. Write the README and commit it in the monorepo, so the split includes it.
+  # 1. Write the README and CHANGELOG, and commit them in the monorepo, so the
+  # split repository includes both.
   $readmeAbs = Join-Path $root "packages\$folder\README.md"
+  $changelogAbs = Join-Path $root "packages\$folder\CHANGELOG.md"
   [System.IO.File]::WriteAllText($readmeAbs, (New-Readme $folder $json), $utf8)
+  [System.IO.File]::WriteAllText($changelogAbs, (New-Changelog $json), $utf8)
 
-  $dirty = @(git status --porcelain -- $prefix) | Where-Object { $_ -notmatch "README\.md$" }
+  $dirty = @(git status --porcelain -- $prefix) | Where-Object { $_ -notmatch "(README|CHANGELOG)\.md$" }
   if ($dirty) { throw "Commit your changes in $prefix first:`n$($dirty -join "`n")" }
 
-  Invoke-Native git @("add", "--", $readmeRel)
-  if (git diff --cached --name-only -- $readmeRel) {
+  Invoke-Native git @("add", "--", $readmeRel, $changelogRel)
+  if (git diff --cached --name-only -- $readmeRel $changelogRel) {
     $commitMsg = $CommitMessage.Replace("{name}", [string]$json.name).Replace("{package}", $folder)
-    Invoke-Native git @("commit", "-m", $commitMsg, "--", $readmeRel)
-    Note "committed README.md"
+    Invoke-Native git @("commit", "-m", $commitMsg, "--", $readmeRel, $changelogRel)
+    Note "committed README.md and CHANGELOG.md"
   } else {
-    Note "README.md unchanged"
+    Note "README.md and CHANGELOG.md unchanged"
   }
 
   # 2. Split the package's history into its own branch.
@@ -634,7 +695,32 @@ foreach ($p in $selected) {
     }
     Note "description, homepage, and topics set"
 
-    # 6. Optional: publish to npm from the standalone copy.
+    # 6. Create the GitHub release. gh creates the tag when it is missing, so
+    # the source archive is pinned to this exact commit. Creating the tag through
+    # the API (instead of pushing it with git) does not trigger the publish
+    # workflow, which is meant for deliberate v* tag pushes.
+    if (-not $SkipRelease) {
+      $releaseTag = "v$($json.version)"
+      if (Test-Native "gh release view $releaseTag --repo $slug") {
+        Note "release $releaseTag already exists"
+      } else {
+        $notesFile = Join-Path $tmp "RELEASE_NOTES.md"
+        [System.IO.File]::WriteAllText($notesFile, ((Get-ReleaseNotes $json.version $json.name) + "`n"), $utf8)
+        $releaseArgs = @(
+          "release", "create", $releaseTag,
+          "--repo", $slug,
+          "--title", "$($json.name) $releaseTag",
+          "--notes-file", $notesFile
+        )
+        if (-not (Test-Native "git ls-remote --exit-code --tags https://github.com/$slug.git refs/tags/$releaseTag")) {
+          $releaseArgs += @("--target", "main")
+        }
+        Invoke-Native gh $releaseArgs
+        Note "created release $releaseTag"
+      }
+    }
+
+    # 7. Optional: publish to npm from the standalone copy.
     if ($PublishNpm) {
       Step "npm: $($json.name)@$($json.version)"
       if (Test-Native "npm view $($json.name)@$($json.version) version") {
@@ -657,6 +743,45 @@ foreach ($p in $selected) {
     Set-Location $root
     if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
     git worktree prune
+  }
+}
+
+# ---------------------------------------------------------------------------
+# The monorepo is a repository too: give it the same release, using the tag
+# that release.ps1 already pushed.
+# ---------------------------------------------------------------------------
+
+if (-not $SkipRelease) {
+  Step "Monorepo release"
+  $monorepoVersion = $null
+  if ($meta.ContainsKey("core")) {
+    $monorepoVersion = $meta["core"].version
+  } elseif ($packages.Count -gt 0) {
+    $monorepoVersion = $meta[$packages[0].Folder].version
+  }
+
+  if (-not $monorepoVersion) {
+    Write-Warning "No package version found; skipping the monorepo release."
+  } else {
+    $monorepoTag = "v$monorepoVersion"
+    $monorepoSlug = "$Org/kiln"
+
+    if (Test-Native "gh release view $monorepoTag --repo $monorepoSlug") {
+      Note "$monorepoSlug already has release $monorepoTag"
+    } elseif (-not (Test-Native "git ls-remote --exit-code --tags origin refs/tags/$monorepoTag")) {
+      Write-Warning "Tag $monorepoTag is not on origin; skipping the monorepo release. Run scripts/release.ps1 to tag a release."
+    } else {
+      $notesFile = Join-Path $env:TEMP "kiln-monorepo-$monorepoTag-notes.md"
+      [System.IO.File]::WriteAllText($notesFile, ((Get-ReleaseNotes $monorepoVersion "Kiln") + "`n"), $utf8)
+      Invoke-Native gh @(
+        "release", "create", $monorepoTag,
+        "--repo", $monorepoSlug,
+        "--title", "Kiln $monorepoTag",
+        "--notes-file", $notesFile
+      )
+      Remove-Item $notesFile -Force -ErrorAction SilentlyContinue
+      Note "created release $monorepoTag"
+    }
   }
 }
 
