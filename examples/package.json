@@ -12,6 +12,7 @@
     "@kiln-js/client": "file:../packages/client",
     "@kiln-js/core": "file:../packages/core",
     "@kiln-js/db": "file:../packages/db",
+    "@kiln-js/image": "file:../packages/image",
     "@kiln-js/server": "file:../packages/server",
     "@kiln-js/vite-plugin": "file:../packages/vite-plugin",
     "@tailwindcss/vite": "^4.3.5",
@@ -24,7 +25,8 @@
   "type": "module",
   "devDependencies": {
     "@types/bun": "latest",
-    "@types/react": "^19.3.3"
+    "@types/react": "^19.3.3",
+    "autocannon": "^9.0.0"
   },
   "peerDependencies": {
     "typescript": "^7"

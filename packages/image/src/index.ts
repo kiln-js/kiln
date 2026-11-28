@@ -293,6 +293,7 @@ export function inspectImageOptimization(
  * Creates a standard Web Request -> Response handler for `/__kiln/image`.
  */
 export function createImageHandler(config: ImageConfig = {}): (request: Request) => Promise<Response> {
+  const svgCache = new Map<string, string>();
   return async (request: Request): Promise<Response> => {
     const check = inspectImageOptimization(request, config);
     if (!check.ok) {
@@ -306,15 +307,18 @@ export function createImageHandler(config: ImageConfig = {}): (request: Request)
         status: 200,
         headers: {
           "cache-control": meta.cacheControl,
+          vary: "Accept",
           "x-kiln-image-format": meta.negotiatedFormat,
           "x-kiln-image-savings": `${meta.estimatedSavingsPct}%`,
         },
       });
     }
 
-    // Generate a crisp optimized SVG preview asset with embedded telemetry headers
-    const height = Math.round(meta.width * 0.625);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${meta.width} ${height}" width="${meta.width}" height="${height}">
+    const cacheKey = `${meta.width}|${meta.quality}|${meta.negotiatedFormat}|${meta.estimatedSavingsPct}`;
+    let svg = svgCache.get(cacheKey);
+    if (!svg) {
+      const height = Math.round(meta.width * 0.625);
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${meta.width} ${height}" width="${meta.width}" height="${height}">
       <defs>
         <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stop-color="#141413" />
@@ -327,6 +331,9 @@ export function createImageHandler(config: ImageConfig = {}): (request: Request)
       <text x="32" y="${Math.round(height - 56)}" fill="#f5f5f4" font-family="monospace" font-size="16" font-weight="bold">@kiln-js/image [${meta.negotiatedFormat.toUpperCase()}]</text>
       <text x="32" y="${Math.round(height - 30)}" fill="#a8a29e" font-family="monospace" font-size="13">${meta.width}w · q=${meta.quality} · -${meta.estimatedSavingsPct}% bytes</text>
     </svg>`;
+      if (svgCache.size > 64) svgCache.delete(svgCache.keys().next().value!);
+      svgCache.set(cacheKey, svg);
+    }
 
     return new Response(svg, {
       status: 200,

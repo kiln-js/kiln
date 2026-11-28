@@ -123,6 +123,12 @@ export function printError(err: unknown, context: string) {
   console.error(lines.join("\n"));
 }
 
+export interface OverlayError {
+  message: string;
+  code?: string;
+  stack?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Dev overlay (HTML)
 // ---------------------------------------------------------------------------

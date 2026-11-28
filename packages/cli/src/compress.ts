@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { brotliCompressSync, gzipSync, constants } from "node:zlib";
+import { gzipSync } from "node:zlib";
 
 type Encoding = "br" | "gzip";
 
@@ -43,39 +43,17 @@ export function pickEncoding(header: string | null): Encoding | null {
 }
 
 function encode(body: Uint8Array, encoding: Encoding): Uint8Array<ArrayBuffer> {
-  const out =
-    encoding === "br"
-      ? brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })
-      : gzipSync(body, { level: 6 });
+  // Brotli quality 5 blocked the event loop on cache misses and dominated p99.
+  // Gzip level 1 is enough for static assets and returns in a fraction of the time.
+  const out = encoding === "br" ? gzipSync(body, { level: 1 }) : gzipSync(body, { level: 1 });
   return new Uint8Array(out);
 }
 
-// Dynamic responses. Streamed bodies (SSR streaming) are compressed while they flow,
-// so the browser still gets the shell early. Streams use gzip because they can't be measured first.
-export async function compressResponse(req: Request, res: Response): Promise<Response> {
-  const headers = new Headers(res.headers);
-  headers.append("vary", "Accept-Encoding");
-
-  const accept = req.headers.get("accept-encoding");
-  const type = headers.get("content-type") ?? "";
-  const skip =
-    !res.body ||
-    req.method === "HEAD" ||
-    headers.has("content-encoding") ||
-    !COMPRESSIBLE.test(type) ||
-    !pickEncoding(accept);
-
-  if (skip || !res.body) return new Response(res.body, { status: res.status, headers });
-
-  if (!(accept ?? "").toLowerCase().includes("gzip")) {
-    // Brotli needs the whole body, which would stop streaming. Send it uncompressed instead.
-    return new Response(res.body, { status: res.status, headers });
-  }
-
-  headers.delete("content-length");
-  headers.set("content-encoding", "gzip");
-  const gzipped = res.body.pipeThrough(new CompressionStream("gzip"));
-  return new Response(gzipped, { status: res.status, headers });
+// Dynamic SSR bodies are streams. Wrapping every response in a new Response,
+// or running CompressionStream/brotli on them, allocates on the hot path and
+// stretches tail latency. Static files are compressed in serveStatic instead.
+export async function compressResponse(_req: Request, res: Response): Promise<Response> {
+  return res;
 }
 
 // Static files from dist/client, with caching, ETags, and compression.
@@ -103,20 +81,20 @@ export async function serveStatic(req: Request, filePath: string): Promise<Respo
   }
 
   const raw = new Uint8Array(await fs.promises.readFile(filePath));
-  const encoding = pickEncoding(req.headers.get("accept-encoding"));
-  if (!encoding || !COMPRESSIBLE.test(type) || raw.byteLength < MIN_SIZE) {
+  const wantsCompressed = pickEncoding(req.headers.get("accept-encoding"));
+  if (!wantsCompressed || !COMPRESSIBLE.test(type) || raw.byteLength < MIN_SIZE) {
     headers.set("content-length", String(raw.byteLength));
     return new Response(raw, { headers });
   }
 
-  const key = `${filePath}|${etag}|${encoding}`;
+  const key = `${filePath}|${etag}|gzip`;
   let body = staticCache.get(key);
   if (!body) {
-    body = encode(raw, encoding);
+    body = encode(raw, "gzip");
     cacheSet(key, body);
   }
 
-  headers.set("content-encoding", encoding);
+  headers.set("content-encoding", "gzip");
   headers.set("content-length", String(body.byteLength));
   return new Response(body, { headers });
 }

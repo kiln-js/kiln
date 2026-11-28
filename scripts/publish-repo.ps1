@@ -390,6 +390,49 @@ $snippets = @{
       'Serve transformations with `createImageHandler`. Requires React 18 or later.'
     ) -join "`n")
   }
+
+  "adapter-bun" = @{
+    Install = (Fenced "bash" @("bun add -d {{NAME}}"))
+    Usage   = (Fenced "ts" @(
+      'import { adaptBun } from "@kiln-js/adapter-bun";',
+      '',
+      'await adaptBun({',
+      '  root: process.cwd(),',
+      '  clientOut: "dist/client",',
+      '  serverOut: "dist/server",',
+      '  clientRel: "app/client.tsx",',
+      '  port: 3000,',
+      '});'
+    ))
+    Notes   = (@(
+      '## Running the server',
+      '',
+      'Start the generated server with `bun dist/bun/server.mjs`, or import `start(port?)` to run it programmatically.',
+      'Port precedence is `process.env.PORT`, `server.port` in `.kiln/kiln.config.cjs`, then the `port` option (default `3000`).'
+    ) -join "`n")
+  }
+
+  "adapter-node" = @{
+    Install = (Fenced "bash" @("bun add -d {{NAME}}"))
+    Usage   = (Fenced "ts" @(
+      'import { adaptNode } from "@kiln-js/adapter-node";',
+      '',
+      'await adaptNode({',
+      '  root: process.cwd(),',
+      '  clientOut: "dist/client",',
+      '  serverOut: "dist/server",',
+      '  clientRel: "app/client.tsx",',
+      '  port: 3000,',
+      '});'
+    ))
+    Notes   = (@(
+      '## Running the server',
+      '',
+      'Start the generated server with `node dist/node/server.mjs`, or import `start(port?)` to run it programmatically.',
+      'Static assets are served from `clientOut` with `ETag`/`304` handling, immutable caching for hashed `assets/` files, and level-1 `gzip` compression for compressible payloads over 1 KB.',
+      'Port precedence is `process.env.PORT`, `server.port` in `.kiln/kiln.config.cjs`, then the `port` option (default `3000`).'
+    ) -join "`n")
+  }
 }
 
 # Fallback for packages without a snippet above.

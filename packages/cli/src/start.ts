@@ -46,9 +46,11 @@ export async function runStart(port: number) {
     const requestId = randomUUID().slice(0, 8);
 
     try {
-      if (pathname !== "/") {
+      if (pathname !== "/" && path.extname(pathname)) {
         const decoded = safeDecode(pathname);
         if (decoded === null) return new Response("Bad Request", { status: 400 });
+        // Only look on disk when the URL looks like a file. Page routes used to
+        // stat() and miss on every request, which jittered latency under load.
         const filePath = path.join(paths.clientOut, decoded);
         if (filePath.startsWith(paths.clientOut + path.sep)) {
           const asset = await serveStatic(req, filePath);

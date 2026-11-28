@@ -14,4 +14,5 @@ export type { Deferred } from "./stream";
 export { v, validate } from "./validate";
 export type { Field, Schema, Infer, Validated } from "./validate";
 export { href } from "./href";
+export { defineConfig, enabledAddons } from "./config";
 export type * from "./config";

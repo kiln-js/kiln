@@ -16,6 +16,8 @@
     "homepage": "https://kiln-js.vercel.app",
     "dependencies": {
         "@kiln-js/adapter-vercel": "*",
+        "@kiln-js/adapter-node": "*",
+        "@kiln-js/adapter-bun": "*",
         "@kiln-js/core": "*",
         "@kiln-js/server": "*",
         "@kiln-js/vite-plugin": "*",

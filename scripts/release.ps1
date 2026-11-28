@@ -37,7 +37,22 @@ $tag = "v$Version"
 $isPrerelease = $Version.Contains("-")
 
 # Folder names in packages/. Dependencies first. Keep in sync with publish-repo.ps1 and publish-npmjs.ps1.
-$allPackages = @("core", "vite-plugin", "server", "testing", "db", "image", "cache", "client", "adapter-vercel", "cli", "md", "auth")
+$allPackages = @(
+  "core",
+  "vite-plugin",
+  "server",
+  "testing",
+  "db",
+  "image",
+  "cache",
+  "client",
+  "adapter-vercel",
+  "adapter-bun",
+  "adapter-node",
+  "cli",
+  "md",
+  "auth"
+)
 
 function Step([string]$message) { Write-Host "`n==> $message" -ForegroundColor Cyan }
 function Note([string]$message) { Write-Host "    $message" -ForegroundColor DarkGray }

@@ -28,6 +28,9 @@ export function serve(port: number, fetch: Fetch): RunningServer {
             res.end("Internal Server Error");
         }
     });
+    server.keepAliveTimeout = 72_000;
+    server.headersTimeout = 75_000;
+    server.on("connection", (socket) => socket.setNoDelay(true));
     server.listen(port);
     return { port, stop: () => server.close() };
 }

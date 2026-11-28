@@ -193,9 +193,10 @@ export async function startDev(port: number) {
     root: paths.root,
     appType: "custom",
     plugins: kiln({
+      root: paths.root,
       pagesDir: paths.pagesDir,
       apiDir: paths.apiDir,
-      appDir: path.join(paths.root, "app"),
+      appDir: paths.appDir,
     }),
     logLevel: "warn",
     server: { middlewareMode: true, hmr: { server } },

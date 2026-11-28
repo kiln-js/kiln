@@ -29,6 +29,8 @@ const PACKAGES = [
     { dir: "md", entries: ["src/index.ts", "src/runtime.ts"], platform: "node" },
     { dir: "vite-plugin", entries: ["src/index.ts"], platform: "node" },
     { dir: "adapter-vercel", entries: ["src/index.ts"], platform: "node" },
+    { dir: "adapter-bun", entries: ["src/index.ts"], platform: "node" },
+    { dir: "adapter-node", entries: ["src/index.ts"], platform: "node" },
     { dir: "cli", entries: ["src/index.ts"], platform: "node", banner: "#!/usr/bin/env node" },
 ];
 

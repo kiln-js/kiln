@@ -120,6 +120,19 @@ export function GET(_ctx: ApiContext) {
 }
 `;
 
+const KILN_CONFIG = (withMd: boolean) => `import { defineConfig } from "${pkg("core")}";
+${withMd ? `import { md } from "${pkg("md")}";\n` : ""}
+export default defineConfig({
+  pagesDir: "app/pages",
+  apiDir: "app/api",
+  appDir: "app",
+  server: { port: 3000 },
+  adapter: "node",
+  addons: [
+${withMd ? "    md({ dir: \"app/pages\" }),\n" : ""}  ],
+});
+`;
+
 const CSS = `body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
 nav a { margin-right: 1rem; }
 `;
@@ -163,6 +176,7 @@ export function projectFiles(o: ProjectOptions): Record<string, string> {
       [pkg("server")]: kilnDep(o.linked),
       react: "^18.3.1",
       "react-dom": "^18.3.1",
+      ...(withBlog ? { [pkg("md")]: kilnDep(o.linked) } : {}),
     },
     devDependencies: {
       "@types/bun": "latest",
@@ -176,6 +190,7 @@ export function projectFiles(o: ProjectOptions): Record<string, string> {
 
   files["package.json"] = JSON.stringify(pkgJson, null, 2) + "\n";
   files["tsconfig.json"] = TSCONFIG;
+  files["kiln.config.ts"] = KILN_CONFIG(withBlog);
   files[".gitignore"] = "node_modules\ndist\n.kiln\n.env.local\n.vercel\n";
   files["app/index.css"] = CSS;
   files["app/pages/_layout.tsx"] = LAYOUT(withBlog);

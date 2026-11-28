@@ -9,6 +9,7 @@ import { runTypecheck } from "./typecheck";
 import { runDoctor } from "./doctor";
 import { runTests } from "./test";
 import { banner } from "./log";
+import { defaultPort } from "./paths";
 import { printError } from "./errors";
 
 const VERSION = "0.3.0";
@@ -31,18 +32,18 @@ cli.command("create [name]", "Scaffold a new Kiln app").action(run((name?: strin
 
 cli
   .command("dev", "Start the dev server with SSR and HMR")
-  .option("--port <port>", "Port to listen on", { default: 3000 })
-  .action(run((o: { port: number }) => startDev(Number(o.port))));
+  .option("--port <port>", "Port to listen on")
+  .action(run((o: { port?: number }) => startDev(Number(o.port ?? defaultPort))));
 
 cli
   .command("build", "Build client and server bundles")
-  .option("--target <target>", "Deploy target: none | vercel", { default: "none" })
-  .action(run((o: { target: string }) => runBuild(o.target)));
+  .option("--target <target>", "Deploy target: none | node | bun | vercel")
+  .action(run((o: { target?: string }) => runBuild(o.target ?? "none")));
 
 cli
   .command("start", "Serve the production build")
-  .option("--port <port>", "Port to listen on", { default: 3000 })
-  .action(run((o: { port: number }) => runStart(Number(o.port))));
+  .option("--port <port>", "Port to listen on")
+  .action(run((o: { port?: number }) => runStart(Number(o.port ?? defaultPort))));
 
 cli.command("routes", "Print the route table").action(run(() => printRoutes()));
 
