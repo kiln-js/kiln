@@ -27,6 +27,22 @@ export function forbidden(message?: string): never {
   throw new HttpError(403, message);
 }
 
+export class ValidationError extends Error {
+  readonly errors: Record<string, string>;
+  readonly values: Record<string, unknown>;
+
+  constructor(
+    errors: Record<string, string>,
+    values: Record<string, unknown> = {},
+    message = "Validation failed",
+  ) {
+    super(message);
+    this.name = "ValidationError";
+    this.errors = errors;
+    this.values = values;
+  }
+}
+
 // Usage in a loader or action: return redirect("/login");
 // Returning (not throwing) keeps the redirect a normal value.
 export function redirect(location: string, status: 301 | 302 | 303 | 307 | 308 = 303, headers?: HeadersInit): Response {

@@ -11,11 +11,18 @@
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 0.2.0 -DryRun
 #   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 0.2.0 -Npm -Repos
+#   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 0.3.0-beta.1 -Npm -Otp 123456
+#
+# Note: if -Repos is used, each split repository also has a workflow that
+# publishes to npm when a v* tag appears. Do not combine -Npm and -Repos unless
+# you want that workflow to run too (it will fail harmlessly on versions that
+# are already on npm).
 
 param(
   [Parameter(Mandatory)][string]$Version,
   [string]$Scope = "@kiln-js",
   [string]$Org = "kiln-js",
+  [string]$Otp,
   [switch]$Npm,
   [switch]$Repos,
   [switch]$DryRun
@@ -27,7 +34,10 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 Set-Location $root
 
 $tag = "v$Version"
-$packages = @("core", "server", "testing", "db", "images", "auth", "client", "md", "vite-plugin", "adapter-vercel", "cli")
+$isPrerelease = $Version.Contains("-")
+
+# Folder names in packages/. Dependencies first. Keep in sync with publish-repo.ps1 and publish-npmjs.ps1.
+$allPackages = @("core", "vite-plugin", "server", "testing", "db", "image", "cache", "client", "adapter-vercel", "cli", "md", "auth")
 
 function Step([string]$message) { Write-Host "`n==> $message" -ForegroundColor Cyan }
 function Note([string]$message) { Write-Host "    $message" -ForegroundColor DarkGray }
@@ -45,7 +55,20 @@ function Quiet([string]$command) {
 # ---- Checks -----------------------------------------------------------------
 
 Step "Checking the release"
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must look like 0.2.0, got '$Version'" }
+if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$') {
+  throw "Version must look like 0.2.0 or 0.2.0-beta.1, got '$Version'"
+}
+
+# Only release packages that exist in this checkout.
+$packages = @()
+foreach ($p in $allPackages) {
+  if (Test-Path (Join-Path $root "packages\$p\package.json")) {
+    $packages += $p
+  } else {
+    Write-Warning "packages/$p not found, skipping"
+  }
+}
+if ($packages.Count -eq 0) { throw "No packages found in packages/" }
 
 $branch = (git rev-parse --abbrev-ref HEAD).Trim()
 if ($branch -ne "main") { throw "Release from main. You are on '$branch'." }
@@ -56,7 +79,7 @@ if ($dirty) { throw "Commit or stash these changes first:`n$dirty" }
 if (Quiet "git rev-parse -q --verify refs/tags/$tag") { throw "Tag $tag already exists. Choose a new version." }
 if (-not (Quiet "gh auth status")) { throw "Not logged in to GitHub. Run: gh auth login" }
 if ($Npm -and -not (Quiet "npm whoami")) { throw "Not logged in to npm. Run: npm login" }
-Note "branch main, clean tree, tag $tag is free"
+Note "branch main, clean tree, tag $tag is free, $($packages.Count) packages"
 
 if ($DryRun) {
   Write-Host "`nDry run. Would release $tag with:" -ForegroundColor Yellow
@@ -65,25 +88,34 @@ if ($DryRun) {
   Write-Host "  commit, tag $tag, push $branch and the tag"
   if ($Npm) { Write-Host "  publish to npm under $Scope" }
   if ($Repos) { Write-Host "  push split repositories under github.com/$Org" }
-  Write-Host "  create GitHub releases for the monorepo and each package"
+  Write-Host "  create GitHub releases for the monorepo and each package$(if ($isPrerelease) { ' (marked as prerelease)' })"
   exit 0
 }
 
 # ---- Version bump -----------------------------------------------------------
 
 Step "Bumping to $Version"
+# Replace only the first "version" field. (Regex.Replace's 4th argument is
+# RegexOptions, not a count, so use an instance with a count instead.)
+$versionRegex = [regex]'"version"\s*:\s*"[^"]+"'
 foreach ($p in $packages) {
   $file = Join-Path $root "packages\$p\package.json"
   $text = [System.IO.File]::ReadAllText($file)
-  $updated = [regex]::Replace($text, '"version":\s*"[^"]+"', "`"version`": `"$Version`"", 1)
+  if (-not $versionRegex.IsMatch($text)) { throw "No version field in $file" }
+  $updated = $versionRegex.Replace($text, "`"version`": `"$Version`"", 1)
   [System.IO.File]::WriteAllText($file, $updated, $utf8)
 }
 
 $template = Join-Path $root "packages\cli\src\templates.ts"
-$templateText = [System.IO.File]::ReadAllText($template)
-$templateText = $templateText -replace 'KILN_VERSION = "[^"]+"', "KILN_VERSION = `"$Version`""
-[System.IO.File]::WriteAllText($template, $templateText, $utf8)
-Note "updated $($packages.Count) package.json files and KILN_VERSION"
+if (Test-Path $template) {
+  $templateText = [System.IO.File]::ReadAllText($template)
+  if ($templateText -notmatch 'KILN_VERSION = "[^"]+"') { throw "KILN_VERSION not found in $template" }
+  $templateText = $templateText -replace 'KILN_VERSION = "[^"]+"', "KILN_VERSION = `"$Version`""
+  [System.IO.File]::WriteAllText($template, $templateText, $utf8)
+  Note "updated $($packages.Count) package.json files and KILN_VERSION"
+} else {
+  Write-Warning "packages\cli\src\templates.ts not found; KILN_VERSION not updated"
+}
 
 # ---- Build and verify -------------------------------------------------------
 
@@ -103,23 +135,34 @@ Run "git" @("push", "origin", $tag)
 
 if ($Npm) {
   Step "Publishing to npm"
-  Run "powershell" @("-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "scripts\publish-npmjs.ps1"), "-Scope", $Scope)
+  $npmArgs = @("-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "scripts\publish-npmjs.ps1"), "-Scope", $Scope)
+  if ($Otp) { $npmArgs += @("-Otp", $Otp) }
+  Run "powershell" $npmArgs
 }
 
 # ---- Split repositories -----------------------------------------------------
 
 if ($Repos) {
   Step "Pushing split repositories"
-  Run "powershell" @("-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "scripts\publish-repo.ps1"))
+  Run "powershell" @("-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "scripts\publish-repo.ps1"), "-Org", $Org, "-Scope", $Scope)
+
+  # publish-repo.ps1 commits regenerated READMEs in the monorepo. Push them too.
+  if ((git rev-list "origin/$branch..HEAD" --count).Trim() -ne "0") {
+    Run "git" @("push", "origin", $branch)
+    Note "pushed README commits"
+  }
 }
 
 # ---- GitHub releases --------------------------------------------------------
 
 Step "Creating GitHub releases"
+$prereleaseFlag = @()
+if ($isPrerelease) { $prereleaseFlag = @("--prerelease") }
+
 if (Quiet "gh release view $tag --repo $Org/kiln") {
   Note "$Org/kiln already has $tag"
 } else {
-  Run "gh" @("release", "create", $tag, "--repo", "$Org/kiln", "--title", "Kiln $tag", "--generate-notes")
+  Run "gh" (@("release", "create", $tag, "--repo", "$Org/kiln", "--title", "Kiln $tag", "--generate-notes") + $prereleaseFlag)
   Note "$Org/kiln $tag"
 }
 
@@ -130,7 +173,7 @@ if ($Repos) {
       Note "$repo already has $tag"
       continue
     }
-    Run "gh" @("release", "create", $tag, "--repo", $repo, "--target", "main", "--title", "$p $tag", "--generate-notes")
+    Run "gh" (@("release", "create", $tag, "--repo", $repo, "--target", "main", "--title", "$p $tag", "--generate-notes") + $prereleaseFlag)
     Note "$repo $tag"
   }
 }
