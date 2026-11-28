@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/%40kiln-js%2Fadapter-vercel)](https://www.npmjs.com/package/@kiln-js/adapter-vercel)
 [![license](https://img.shields.io/npm/l/%40kiln-js%2Fadapter-vercel)](LICENSE)
 
-Part of the Kiln framework.
+Vercel Edge output for the Kiln framework
 
 Part of [Kiln](https://github.com/kiln-js/kiln), a file-based server-side rendering framework for React and Vite.
 
