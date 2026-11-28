@@ -12,7 +12,7 @@ import { banner } from "./log";
 import { defaultPort } from "./paths";
 import { printError } from "./errors";
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.3";
 
 const run =
   <A extends unknown[]>(fn: (...args: A) => unknown) =>

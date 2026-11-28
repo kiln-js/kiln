@@ -11,6 +11,27 @@ interface Failure {
     message: string;
 }
 
+// Picks the runtime target from a package's `exports` entry, ignoring type-only
+// conditions. Exports can be a string, an array of fallbacks, or a nested map.
+function exportTarget(value: unknown): string | null {
+    if (typeof value === "string") return value.startsWith("./") ? value : null;
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            const found = exportTarget(item);
+            if (found) return found;
+        }
+        return null;
+    }
+    if (value && typeof value === "object") {
+        const conditions = value as Record<string, unknown>;
+        for (const key of ["import", "node", "default"]) {
+            const found = exportTarget(conditions[key]);
+            if (found) return found;
+        }
+    }
+    return null;
+}
+
 // Finds a package the same way Node does: walking up from the app folder.
 // Returns the file Node would load for `import "<name>"`.
 function resolvePackage(name: string): { file: string } | null {
@@ -20,9 +41,11 @@ function resolvePackage(name: string): { file: string } | null {
         const pkgJson = path.join(pkgDir, "package.json");
         if (fs.existsSync(pkgJson)) {
             const json = JSON.parse(fs.readFileSync(pkgJson, "utf8"));
-            const dot = json.exports?.["."];
             const rel =
-                (typeof dot === "string" ? dot : dot?.import) ?? json.module ?? json.main ?? "index.js";
+                exportTarget(json.exports?.["."]) ??
+                (typeof json.module === "string" ? json.module : null) ??
+                (typeof json.main === "string" ? json.main : null) ??
+                "index.js";
             return { file: path.join(pkgDir, rel) };
         }
         const parent = path.dirname(dir);

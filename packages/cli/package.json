@@ -1,6 +1,6 @@
 {
     "name": "@kiln-js/cli",
-    "version": "0.4.2",
+    "version": "0.4.3",
     "type": "module",
     "bin": {
         "kiln": "./dist/index.js"
@@ -27,6 +27,6 @@
     },
     "devDependencies": {
         "@types/inquirer": "^9.0.7",
-        "@types/node": "^22.0.0"
+        "@types/node": "^26.6.11"
     }
 }

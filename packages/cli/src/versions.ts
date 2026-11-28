@@ -49,9 +49,19 @@ export function inspectPackages(): InstalledPackage[] {
     });
 }
 
+// A prerelease/build suffix on the same release (e.g. 0.4.3-hotfix) still
+// satisfies a stable CLI version, while a different release never does.
+function versionsMatch(installed: string, expected: string): boolean {
+    if (installed === expected) return true;
+    const base = (version: string) => version.split(/[-+]/, 1)[0];
+    return base(installed) === base(expected) && !/[-+]/.test(expected);
+}
+
 export function findVersionProblems(): InstalledPackage[] {
     const expected = cliVersion();
-    return inspectPackages().filter((p) => p.version !== null && p.version !== expected);
+    return inspectPackages().filter(
+        (p) => p.version !== null && !versionsMatch(p.version, expected)
+    );
 }
 
 export function assertVersionsMatch(): void {
