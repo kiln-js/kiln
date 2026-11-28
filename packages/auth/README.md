@@ -16,17 +16,21 @@ bun add @kiln-js/auth
 ## Usage
 
 ```ts
-import { defineAuth } from "@kiln-js/auth";
+import { createAuth, memoryAdapter } from "@kiln-js/auth";
 
-export const auth = defineAuth({
-  // Configure your authentication provider
+export const auth = createAuth({
+  adapter: memoryAdapter(),
+  session: { maxAgeDays: 30 },
+  hooks: {
+    onSignIn: (user) => console.log("signed in", user.email),
+  },
 });
 ```
 
-## Authentication
+## Features
 
-Configure authentication using the providers and adapters supported by Kiln Auth.
-See the Kiln documentation for setup instructions.
+Cookie sessions, password sign-in (`hashPassword`, `verifyPassword`), OAuth providers (`github`, `google`), and lifecycle hooks.
+Use `memoryAdapter` for development and `sqliteAdapter` for storage, or implement the `AuthAdapter` contract for any other database.
 
 ## Documentation
 
