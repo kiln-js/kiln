@@ -21,6 +21,9 @@ const tscBin = require.resolve("typescript/bin/tsc");
 const PACKAGES = [
     { dir: "core", entries: ["src/index.ts", "src/scan.ts"], platform: "node" },
     { dir: "server", entries: ["src/index.ts"], platform: "node" },
+    { dir: "testing", entries: ["src/index.ts"], platform: "node" },
+    { dir: "image", entries: ["src/index.ts"], platform: "node" },
+    { dir: "db", entries: ["src/index.ts", "src/contract.ts"], platform: "node" },
     { dir: "auth", entries: ["src/index.ts"], platform: "node" },
     { dir: "client", entries: ["src/index.ts"], platform: "browser" },
     { dir: "md", entries: ["src/index.ts", "src/runtime.ts"], platform: "node" },

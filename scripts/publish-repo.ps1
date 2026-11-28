@@ -9,10 +9,15 @@
 #   5. pushes the result to the repository's main branch
 #   6. optionally publishes the package to npm (-PublishNpm)
 #
+# To add a new repository: add a line to $packages below, and (optionally)
+# a README snippet to $snippets. Packages without a snippet get a generic README.
+# Packages whose folder does not exist in packages/ are skipped with a warning.
+#
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts\publish-repo.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\publish-repo.ps1 -Only core,md
 #   powershell -ExecutionPolicy Bypass -File scripts\publish-repo.ps1 -PublishNpm
+#   powershell -ExecutionPolicy Bypass -File scripts\publish-repo.ps1 -CommitMessage 'feat: release {name}'
 #
 # Requirements: git (with a commit in the monorepo), GitHub CLI (gh) logged in,
 # bun, and the organization on GitHub.
@@ -24,6 +29,7 @@ param(
   [string]$Org = "kiln-js",
   [string]$Scope = "@kiln-js",
   [string[]]$Only,
+  [string]$CommitMessage = "chore: publish {name}",
   [switch]$PublishNpm
 )
 
@@ -68,19 +74,36 @@ if (-not (Test-Native "git rev-parse --verify --quiet HEAD")) {
 Note "git repository with commits found at $root"
 
 # ---------------------------------------------------------------------------
-# Packages: folder in packages/ -> repository name in the organization
+# Packages: folder in packages/ -> repository name in the organization.
+# Add new packages here.
 # ---------------------------------------------------------------------------
 
 $packages = @(
   [pscustomobject]@{ Folder = "core";           Repo = "core" },
   [pscustomobject]@{ Folder = "vite-plugin";    Repo = "vite-plugin" },
   [pscustomobject]@{ Folder = "server";         Repo = "server" },
+  [pscustomobject]@{ Folder = "testing";        Repo = "testing" },
+  [pscustomobject]@{ Folder = "db";             Repo = "db" },
+  [pscustomobject]@{ Folder = "image";          Repo = "image" },
   [pscustomobject]@{ Folder = "client";         Repo = "client" },
   [pscustomobject]@{ Folder = "md";             Repo = "md" },
   [pscustomobject]@{ Folder = "adapter-vercel"; Repo = "adapter-vercel" },
-  [pscustomobject]@{ Folder = "cli";            Repo = "cli" }
-  [pscustomobject]@{ Folder = "auth";            Repo = "auth" }
+  [pscustomobject]@{ Folder = "cli";            Repo = "cli" },
+  [pscustomobject]@{ Folder = "auth";           Repo = "auth" },
+  [pscustomobject]@{ Folder = "cache";          Repo = "cache" }
 )
+
+# Skip packages that have no package.json in this checkout.
+$available = @()
+foreach ($p in $packages) {
+  $pj = Join-Path $root "packages\$($p.Folder)\package.json"
+  if (Test-Path $pj) {
+    $available += $p
+  } else {
+    Write-Warning "packages/$($p.Folder) not found, skipping"
+  }
+}
+$packages = $available
 
 $meta = @{}
 $versions = @{}
@@ -283,26 +306,104 @@ $snippets = @{
     ) -join "`n")
   }
 
-    "auth" = @{
+  "auth" = @{
     Install = (Fenced "bash" @("bun add {{NAME}}"))
     Usage   = (Fenced "ts" @(
-      'import { defineAuth } from "@kiln-js/auth";',
+      'import { createAuth, memoryAdapter } from "@kiln-js/auth";',
       '',
-      'export const auth = defineAuth({',
-      '  // Configure your authentication provider',
+      'export const auth = createAuth({',
+      '  adapter: memoryAdapter(),',
+      '  session: { maxAgeDays: 30 },',
+      '  hooks: {',
+      '    onSignIn: (user) => console.log("signed in", user.email),',
+      '  },',
       '});'
     ))
     Notes   = (@(
-      '## Authentication',
+      '## Features',
       '',
-      'Configure authentication using the providers and adapters supported by Kiln Auth.',
-      'See the Kiln documentation for setup instructions.'
+      'Cookie sessions, password sign-in (`hashPassword`, `verifyPassword`), OAuth providers (`github`, `google`), and lifecycle hooks.',
+      'Use `memoryAdapter` for development and `sqliteAdapter` for storage, or implement the `AuthAdapter` contract for any other database.'
+    ) -join "`n")
+  }
+
+  "cache" = @{
+    Install = (Fenced "bash" @("bun add {{NAME}}"))
+    Usage   = (Fenced "ts" @(
+      'import { cachedLoader, revalidateTag } from "@kiln-js/cache";',
+      '',
+      'export const loader = cachedLoader(',
+      '  async ({ params }) => fetchPost(params.slug),',
+      '  { ttl: 60, tags: ["posts"] }',
+      ');',
+      '',
+      '// After a write, invalidate everything tagged "posts".',
+      'await revalidateTag("posts");'
+    ))
+    Notes   = (@(
+      '## Adapters',
+      '',
+      '`MemoryCacheAdapter` is the default. Use `ExternalCacheAdapter` to back the cache with a key-value store, or `TieredCacheAdapter` to layer both.',
+      'Pass an adapter to `configureDataCache` to replace the global cache.',
+      'Concurrent requests for the same key are deduplicated, and `staleWhileRevalidate` is supported.'
+    ) -join "`n")
+  }
+
+  "db" = @{
+    Install = (Fenced "bash" @("bun add {{NAME}}"))
+    Usage   = (Fenced "ts" @(
+      'import { v } from "@kiln-js/core";',
+      'import { createDatabaseClient, defineModel, MemoryDatabaseAdapter } from "@kiln-js/db";',
+      '',
+      'const User = defineModel("users", {',
+      '  email: v.string(),',
+      '  name: v.string(),',
+      '});',
+      '',
+      'export const db = createDatabaseClient(new MemoryDatabaseAdapter(), {',
+      '  slowQueryThresholdMs: 200,',
+      '});'
+    ))
+    Notes   = (@(
+      '## Adapters',
+      '',
+      '`MemoryDatabaseAdapter` is meant for tests and prototypes. Use `createSqlAdapter` with a `SqlExecutor` to connect PostgreSQL, SQLite, or MySQL.',
+      'The client records query telemetry, flags slow queries, and exposes health checks.'
+    ) -join "`n")
+  }
+
+  "image" = @{
+    Install = (Fenced "bash" @("bun add {{NAME}}"))
+    Usage   = (Fenced "tsx" @(
+      'import { Image } from "@kiln-js/image";',
+      '',
+      'export default function Hero() {',
+      '  return (',
+      '    <Image src="/hero.jpg" alt="Hero" width={1200} height={600} priority />',
+      '  );',
+      '}'
+    ))
+    Notes   = (@(
+      '## Optimization',
+      '',
+      '`Image` builds a responsive `srcSet`, reserves layout space to prevent layout shift, and supports blur placeholders.',
+      'Serve transformations with `createImageHandler`. Requires React 18 or later.'
     ) -join "`n")
   }
 }
 
+# Fallback for packages without a snippet above.
+function Get-Snippet([string]$folder) {
+  if ($snippets.ContainsKey($folder)) { return $snippets[$folder] }
+  return @{
+    Install = (Fenced "bash" @("bun add {{NAME}}"))
+    Usage   = (Fenced "ts" @('import * as pkg from "{{NAME}}";'))
+    Notes   = ""
+  }
+}
+
 function New-Readme([string]$folder, $json) {
-  $snip = $snippets[$folder]
+  $snip = Get-Snippet $folder
   $name = $json.name
   $desc = if ($json.description) { $json.description } else { "Part of the Kiln framework." }
   $license = if ($json.license) { $json.license } else { "MIT" }
@@ -313,7 +414,7 @@ function New-Readme([string]$folder, $json) {
   $text = $text.Replace("{{DESC}}", $desc)
   $text = $text.Replace("{{ORG}}", $Org)
   $text = $text.Replace("{{INSTALL}}", $snip.Install.Replace("{{NAME}}", $name))
-  $text = $text.Replace("{{USAGE}}", $snip.Usage)
+  $text = $text.Replace("{{USAGE}}", $snip.Usage.Replace("{{NAME}}", $name))
   $text = $text.Replace("{{NOTES}}", $snip.Notes)
   $text = $text.Replace("{{LICENSE}}", $license)
   return $text + "`n"
@@ -395,7 +496,8 @@ foreach ($p in $selected) {
 
   Invoke-Native git @("add", "--", $readmeRel)
   if (git diff --cached --name-only -- $readmeRel) {
-    Invoke-Native git @("commit", "-m", "docs($folder): generate README", "--", $readmeRel)
+    $commitMsg = $CommitMessage.Replace("{name}", [string]$json.name).Replace("{package}", $folder)
+    Invoke-Native git @("commit", "-m", $commitMsg, "--", $readmeRel)
     Note "committed README.md"
   } else {
     Note "README.md unchanged"
@@ -473,7 +575,8 @@ foreach ($p in $selected) {
 
     Invoke-Native git @("-C", $tmp, "add", "-A")
     if (git -C $tmp status --porcelain) {
-      Invoke-Native git @("-C", $tmp, "commit", "-m", "chore: standalone repository for $($json.name)")
+      $commitMsg = $CommitMessage.Replace("{name}", [string]$json.name).Replace("{package}", $folder)
+      Invoke-Native git @("-C", $tmp, "commit", "-m", $commitMsg)
     }
 
     # 5. Push to the repository's main branch.

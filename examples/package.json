@@ -1,0 +1,32 @@
+{
+  "name": "examples",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "kiln dev"
+  },
+  "keywords": [],
+  "dependencies": {
+    "@kiln-js/cli": "file:../packages/cli",
+    "@kiln-js/client": "file:../packages/client",
+    "@kiln-js/core": "file:../packages/core",
+    "@kiln-js/db": "file:../packages/db",
+    "@kiln-js/server": "file:../packages/server",
+    "@kiln-js/vite-plugin": "file:../packages/vite-plugin",
+    "@tailwindcss/vite": "^4.3.5",
+    "react": "^19.3.1",
+    "tailwindcss": "^4.3.5"
+  },
+  "author": "",
+  "license": "ISC",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/react": "^19.3.3"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  }
+}

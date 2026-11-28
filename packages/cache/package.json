@@ -1,0 +1,24 @@
+{
+    "name": "@kiln-js/cache",
+    "version": "0.3.0",
+    "type": "module",
+    "files": [
+        "dist"
+    ],
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        }
+    },
+    "scripts": {
+        "build": "bun build ./src/index.ts --outdir ./dist --target bun && tsc -p tsconfig.json --emitDeclarationOnly",
+        "test": "bun test",
+        "typecheck": "tsc -p tsconfig.json --noEmit"
+    },
+    "repository": "github:kiln-js/cache",
+    "homepage": "https://kiln-js.vercel.app",
+    "dependencies": {
+        "@kiln-js/core": "*"
+    }
+}

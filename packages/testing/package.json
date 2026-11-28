@@ -1,0 +1,35 @@
+{
+    "name": "@kiln-js/testing",
+    "version": "0.3.0",
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        }
+    },
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "build": "bun build ./src/index.ts --outdir ./dist --target bun --external react --external react-dom && tsc -p tsconfig.json --emitDeclarationOnly",
+        "test": "bun test",
+        "typecheck": "tsc -p tsconfig.json --noEmit"
+    },
+    "repository": "github:kiln-js/testing",
+    "homepage": "https://kiln-js.vercel.app",
+    "dependencies": {
+        "@kiln-js/core": "*",
+        "@kiln-js/server": "*"
+    },
+    "peerDependencies": {
+        "react": ">=18",
+        "react-dom": ">=18"
+    },
+    "devDependencies": {
+        "@types/react": "^18.3.0",
+        "@types/react-dom": "^18.3.0",
+        "react": "^18.3.1",
+        "react-dom": "^18.3.1"
+    }
+}

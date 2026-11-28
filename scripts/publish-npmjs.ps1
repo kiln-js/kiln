@@ -14,7 +14,7 @@ $root = Split-Path $PSScriptRoot -Parent
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 # Dependencies first, so each package's dependencies exist on npm before it.
-$packages = @("core", "vite-plugin", "server", "client", "adapter-vercel", "cli", "md", "auth")
+$packages = @("core", "vite-plugin", "server", "testing", "db", "images", "client", "adapter-vercel", "cli", "md", "auth")
 $dirs = @{}
 $meta = @{}
 

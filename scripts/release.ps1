@@ -27,7 +27,7 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 Set-Location $root
 
 $tag = "v$Version"
-$packages = @("core", "server", "auth", "client", "md", "vite-plugin", "adapter-vercel", "cli")
+$packages = @("core", "server", "testing", "db", "images", "auth", "client", "md", "vite-plugin", "adapter-vercel", "cli")
 
 function Step([string]$message) { Write-Host "`n==> $message" -ForegroundColor Cyan }
 function Note([string]$message) { Write-Host "    $message" -ForegroundColor DarkGray }

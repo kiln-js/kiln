@@ -96,13 +96,40 @@ function compareRoutes(a: { segments: Segment[] }, b: { segments: Segment[] }): 
   return 0;
 }
 
-export function scanSpecials(pagesDir: string, name: "_error" | "_not-found"): SpecialRecord[] {
+export type SpecialFileType =
+  | "_error"
+  | "error"
+  | "_not-found"
+  | "not-found"
+  | "_global-error"
+  | "global-error";
+
+const SPECIAL_BASENAMES = new Set([
+  "error",
+  "_error",
+  "not-found",
+  "_not-found",
+  "global-error",
+  "_global-error",
+  "middleware",
+  "_middleware",
+]);
+
+function matchesSpecialName(baseWithoutExt: string, name: SpecialFileType): boolean {
+  const normalizedTarget = name.replace(/^_/, "");
+  const normalizedBase = baseWithoutExt.replace(MODE_RE, "").replace(/^_/, "");
+  return normalizedBase === normalizedTarget;
+}
+
+export function scanSpecials(pagesDir: string, name: SpecialFileType): SpecialRecord[] {
   if (!fs.existsSync(pagesDir)) return [];
   const found: (SpecialRecord & { segments: Segment[] })[] = [];
 
   for (const file of walk(pagesDir)) {
     const base = path.basename(file);
-    if (!base.startsWith(`${name}.`) || !PAGE_EXT_RE.test(base)) continue;
+    if (!PAGE_EXT_RE.test(base)) continue;
+    const baseWithoutExt = base.replace(PAGE_EXT_RE, "");
+    if (!matchesSpecialName(baseWithoutExt, name)) continue;
 
     const dir = path.relative(pagesDir, path.dirname(file)).replace(/\\/g, "/");
     const segments = (dir === "" ? [] : dir.split("/"))
@@ -122,6 +149,17 @@ export function scanSpecials(pagesDir: string, name: "_error" | "_not-found"): S
   return found.sort(compareRoutes).map(({ file, pattern, layouts }) => ({ file, pattern, layouts }));
 }
 
+export function scanMiddleware(appDir: string): string | null {
+  if (!fs.existsSync(appDir)) return null;
+  for (const ext of LAYOUT_EXTS) {
+    for (const candidate of [`middleware.${ext}`, `_middleware.${ext}`]) {
+      const full = path.join(appDir, candidate);
+      if (fs.existsSync(full)) return full;
+    }
+  }
+  return null;
+}
+
 export function scanRoutes(pagesDir: string): RouteRecord[] {
   const byPattern = new Map<string, string>();
   const routes: RouteRecord[] = [];
@@ -131,7 +169,8 @@ export function scanRoutes(pagesDir: string): RouteRecord[] {
 
     const rel = path.relative(pagesDir, file).replace(/\\/g, "/");
     const name = rel.replace(PAGE_EXT_RE, "");
-    if (path.basename(name).startsWith("_")) continue;
+    const baseName = path.basename(name).replace(MODE_RE, "");
+    if (baseName.startsWith("_") || SPECIAL_BASENAMES.has(baseName)) continue;
 
     const mode = (name.match(MODE_RE)?.[1] ?? "universal") as RenderMode;
     const segments = urlParts(name.replace(MODE_RE, "")).map(toSegment);
