@@ -11,7 +11,7 @@ import { runTests } from "./test";
 import { banner } from "./log";
 import { printError } from "./errors";
 
-const VERSION = "0.2.1";
+const VERSION = "0.3.0";
 
 const run =
   <A extends unknown[]>(fn: (...args: A) => unknown) =>
