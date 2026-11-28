@@ -19,21 +19,21 @@
     },
     "packages/adapter-bun": {
       "name": "@kiln-js/adapter-bun",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "devDependencies": {
         "@types/node": "^22.0.0",
       },
     },
     "packages/adapter-node": {
       "name": "@kiln-js/adapter-node",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "devDependencies": {
         "@types/node": "^22.0.0",
       },
     },
     "packages/adapter-vercel": {
       "name": "@kiln-js/adapter-vercel",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "dependencies": {
         "esbuild": "^0.21.5",
       },
@@ -43,7 +43,7 @@
     },
     "packages/auth": {
       "name": "@kiln-js/auth",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "dependencies": {
         "@kiln-js/core": "*",
       },
@@ -60,14 +60,14 @@
     },
     "packages/cache": {
       "name": "@kiln-js/cache",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "dependencies": {
         "@kiln-js/core": "*",
       },
     },
     "packages/cli": {
       "name": "@kiln-js/cli",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "bin": {
         "kiln": "./dist/index.js",
       },
@@ -89,7 +89,7 @@
     },
     "packages/client": {
       "name": "@kiln-js/client",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "dependencies": {
         "@kiln-js/core": "*",
       },
@@ -106,7 +106,7 @@
     },
     "packages/core": {
       "name": "@kiln-js/core",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "devDependencies": {
         "@types/node": "^26.6.11",
         "@types/react": "^18.3.0",
@@ -118,14 +118,14 @@
     },
     "packages/db": {
       "name": "@kiln-js/db",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "dependencies": {
         "@kiln-js/core": "*",
       },
     },
     "packages/image": {
       "name": "@kiln-js/image",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "dependencies": {
         "@types/react": "^19.3.3",
       },
@@ -135,7 +135,7 @@
     },
     "packages/md": {
       "name": "@kiln-js/md",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "dependencies": {
         "marked": "^14.1.2",
       },
@@ -152,7 +152,7 @@
     },
     "packages/server": {
       "name": "@kiln-js/server",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "dependencies": {
         "@kiln-js/cache": "*",
         "@kiln-js/core": "*",
@@ -170,7 +170,7 @@
     },
     "packages/testing": {
       "name": "@kiln-js/testing",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "dependencies": {
         "@kiln-js/core": "*",
         "@kiln-js/server": "*",
@@ -188,7 +188,7 @@
     },
     "packages/vite-plugin": {
       "name": "@kiln-js/vite-plugin",
-      "version": "0.3.0",
+      "version": "0.4.2",
       "dependencies": {
         "@kiln-js/core": "*",
         "@vitejs/plugin-react": "^4.3.0",
