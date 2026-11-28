@@ -1,6 +1,6 @@
 {
     "name": "@kiln-js/cli",
-    "version": "0.1.5",
+    "version": "0.2.0",
     "type": "module",
     "bin": {
         "kiln": "./dist/index.js"
@@ -9,7 +9,7 @@
         "dist"
     ],
     "scripts": {
-        "build": "bun build ./src/index.ts --outdir ./dist --target bun --packages external --banner '#!/usr/bin/env bun' && tsc -p tsconfig.json --emitDeclarationOnly",
+        "build": "bun build ./src/index.ts --outdir ./dist --target node --packages external --banner '#!/usr/bin/env node' && tsc -p tsconfig.json --emitDeclarationOnly",
         "typecheck": "tsc -p tsconfig.json --noEmit"
     },
     "dependencies": {

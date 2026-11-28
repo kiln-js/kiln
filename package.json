@@ -2,20 +2,26 @@
     "name": "kiln-monorepo",
     "private": true,
     "workspaces": [
-        "packages/*"
+        "packages/*",
+        "examples/*"
     ],
     "scripts": {
-        "build": "bun run --cwd packages/core build && bun run --cwd packages/vite-plugin build && bun run --cwd packages/server build && bun run --cwd packages/client build && bun run --cwd packages/adapter-vercel build && bun run --cwd packages/cli build",
-        "test": "bun test",
-        "typecheck": "bun run --cwd packages/core typecheck && bun run --cwd packages/vite-plugin typecheck && bun run --cwd packages/server typecheck && bun run --cwd packages/client typecheck && bun run --cwd packages/cli typecheck"
+        "build": "node scripts/build.mjs",
+        "typecheck": "npm run typecheck --workspaces --if-present",
+        "test": "npm run test --workspaces --if-present"
     },
     "devDependencies": {
         "@types/bun": "latest",
         "@types/node": "^22.0.0",
+        "esbuild": "^0.28.2",
         "typescript": "^5.6.0",
         "vite": "5.4.21"
     },
     "overrides": {
         "vite": "5.4.21"
+    },
+    "dependencies": {
+        "@types/react-dom": "^19.3.0",
+        "react-dom": "^19.3.1"
     }
 }

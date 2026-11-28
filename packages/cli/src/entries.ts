@@ -51,7 +51,8 @@ function findUserEntry(name: string): string | null {
 function writeGenerated(name: string, source: string): string {
   ensureKilnDir();
   const target = path.join(paths.kilnDir, name);
-  fs.writeFileSync(target, source);
+  const current = fs.existsSync(target) ? fs.readFileSync(target, "utf8") : null;
+  if (current !== source) fs.writeFileSync(target, source);
   return target;
 }
 

@@ -1,4 +1,3 @@
-// packages/client/src/types.ts
 import type { ComponentType } from "react";
 
 export type RenderMode = "universal" | "server" | "client";
@@ -6,7 +5,7 @@ export type RenderMode = "universal" | "server" | "client";
 export interface ClientRoute {
     pattern: string;
     mode: RenderMode;
-    load: (() => Promise<{ default: ComponentType<any>; loader?: (...args: any[]) => unknown }>) | null;
+    load: (() => Promise<{ default: ComponentType<any>; loader?: unknown }>) | null;
     layouts: (() => Promise<{ default: ComponentType<any> }>)[];
 }
 
@@ -14,6 +13,8 @@ export interface KilnBoot {
     mode: RenderMode;
     pattern: string;
     data: unknown;
+    // True when the page contains islands. Only the islands hydrate, not the page.
+    islands?: boolean;
 }
 
 declare global {

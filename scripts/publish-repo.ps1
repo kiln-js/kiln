@@ -1,0 +1,499 @@
+# scripts/publish-repo.ps1
+#
+# Publishes each package in packages/ as its own GitHub repository under an
+# organization (kiln-js/core, kiln-js/server, ...). For every package it:
+#   1. generates packages/<name>/README.md and commits it in the monorepo
+#   2. splits the package's history into a branch (git subtree split)
+#   3. creates the GitHub repository if it does not exist
+#   4. writes a standalone package.json, tsconfig, .gitignore, and publish workflow
+#   5. pushes the result to the repository's main branch
+#   6. optionally publishes the package to npm (-PublishNpm)
+#
+# Usage:
+#   powershell -ExecutionPolicy Bypass -File scripts\publish-repo.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\publish-repo.ps1 -Only core,md
+#   powershell -ExecutionPolicy Bypass -File scripts\publish-repo.ps1 -PublishNpm
+#
+# Requirements: git (with a commit in the monorepo), GitHub CLI (gh) logged in,
+# bun, and the organization on GitHub.
+#
+# WARNING: each push uses --force, so the repositories' main branches are
+# replaced on every run. Make changes in the monorepo, not in the split repos.
+
+param(
+  [string]$Org = "kiln-js",
+  [string]$Scope = "@kiln-js",
+  [string[]]$Only,
+  [switch]$PublishNpm
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path $PSScriptRoot -Parent
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$fence = '```'
+Set-Location $root
+
+function Step([string]$msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
+function Note([string]$msg) { Write-Host "    $msg" -ForegroundColor DarkGray }
+
+function Invoke-Native([string]$exe, [string[]]$Arguments) {
+  & $exe @Arguments
+  if ($LASTEXITCODE -ne 0) {
+    throw "$exe $($Arguments -join ' ') failed with exit code $LASTEXITCODE"
+  }
+}
+
+# Runs a command through cmd so stderr output never stops the script.
+function Test-Native([string]$command) {
+  cmd /c "$command >nul 2>&1"
+  return ($LASTEXITCODE -eq 0)
+}
+
+# Builds a fenced code block from a language and a list of lines.
+function Fenced([string]$lang, [string[]]$lines) {
+  return (@("$fence$lang") + $lines + @($fence)) -join "`n"
+}
+
+# ---------------------------------------------------------------------------
+# Preflight: the monorepo must be a git repository with at least one commit.
+# ---------------------------------------------------------------------------
+
+Step "Checking the monorepo"
+if (-not (Test-Path (Join-Path $root ".git"))) {
+  throw "The monorepo is not a git repository. Run 'git init -b main' and commit first."
+}
+if (-not (Test-Native "git rev-parse --verify --quiet HEAD")) {
+  throw "The monorepo has no commits yet. Run 'git add .' and 'git commit' first."
+}
+Note "git repository with commits found at $root"
+
+# ---------------------------------------------------------------------------
+# Packages: folder in packages/ -> repository name in the organization
+# ---------------------------------------------------------------------------
+
+$packages = @(
+  [pscustomobject]@{ Folder = "core";           Repo = "core" },
+  [pscustomobject]@{ Folder = "vite-plugin";    Repo = "vite-plugin" },
+  [pscustomobject]@{ Folder = "server";         Repo = "server" },
+  [pscustomobject]@{ Folder = "client";         Repo = "client" },
+  [pscustomobject]@{ Folder = "md";             Repo = "md" },
+  [pscustomobject]@{ Folder = "adapter-vercel"; Repo = "adapter-vercel" },
+  [pscustomobject]@{ Folder = "cli";            Repo = "cli" }
+  [pscustomobject]@{ Folder = "auth";            Repo = "auth" }
+)
+
+$meta = @{}
+$versions = @{}
+foreach ($p in $packages) {
+  $json = [System.IO.File]::ReadAllText((Join-Path $root "packages\$($p.Folder)\package.json")) | ConvertFrom-Json
+  $meta[$p.Folder] = $json
+  $versions[$json.name] = $json.version
+}
+
+$selected = @($packages | Where-Object { -not $Only -or $Only -contains $_.Folder })
+if ($selected.Count -eq 0) { throw "No packages matched -Only $($Only -join ', ')" }
+
+# ---------------------------------------------------------------------------
+# README template
+# ---------------------------------------------------------------------------
+
+$readmeTemplate = @'
+# {{NAME}}
+
+[![npm](https://img.shields.io/npm/v/{{BADGE}})](https://www.npmjs.com/package/{{NAME}})
+[![license](https://img.shields.io/npm/l/{{BADGE}})](LICENSE)
+
+{{DESC}}
+
+Part of [Kiln](https://github.com/{{ORG}}/kiln), a file-based server-side rendering framework for React and Vite.
+
+## Install
+
+{{INSTALL}}
+
+## Usage
+
+{{USAGE}}
+
+{{NOTES}}
+
+## Documentation
+
+See the [Kiln repository](https://github.com/{{ORG}}/kiln) for the full API reference and guides.
+
+## Development
+
+This repository is generated from the Kiln monorepo. Make changes there, then run `scripts/publish-repo.ps1` to publish them here. Report issues in this repository, and send pull requests to the monorepo.
+
+## License
+
+{{LICENSE}}
+'@
+
+# ---------------------------------------------------------------------------
+# Per-package snippets, built from plain string arrays.
+# ---------------------------------------------------------------------------
+
+$snippets = @{
+  "core" = @{
+    Install = (Fenced "bash" @("bun add {{NAME}}"))
+    Usage   = (Fenced "ts" @(
+      'import { matchRoute, defineEnv } from "@kiln-js/core";',
+      '',
+      'const env = defineEnv({',
+      '  PORT: { type: "number", default: 3000 },',
+      '  API_KEY: "string",',
+      '});',
+      '',
+      'const match = matchRoute(routes, "/blog/hello");',
+      '// match?.params -> { slug: "hello" }'
+    ))
+    Notes   = (@(
+      '## Build-time scanner',
+      '',
+      '`@kiln-js/core/scan` exports `scanRoutes` and `scanApi`. They use Node file-system APIs, so call them only at build time or in tooling, never in browser code.'
+    ) -join "`n")
+  }
+
+  "vite-plugin" = @{
+    Install = (Fenced "bash" @("bun add -d {{NAME}}"))
+    Usage   = (Fenced "ts" @(
+      'import { defineConfig } from "vite";',
+      'import { kiln } from "@kiln-js/vite-plugin";',
+      '',
+      'export default defineConfig({',
+      '  plugins: [...kiln({ pagesDir: "app/pages", apiDir: "app/api" })],',
+      '});'
+    ))
+    Notes   = (@(
+      '## What it provides',
+      '',
+      'The route table (`virtual:kiln-routes`), the `<kiln:title>` rewrite, the entry prelude, and the server-only import guard.',
+      'The Kiln CLI calls `kiln()` for you, so add it yourself only when you run Vite without the CLI.'
+    ) -join "`n")
+  }
+
+  "server" = @{
+    Install = (Fenced "bash" @("bun add {{NAME}}"))
+    Usage   = (Fenced "ts" @(
+      'import { createAppHandler, type KilnAssets } from "@kiln-js/server";',
+      '',
+      'export function createHandler(assets: KilnAssets) {',
+      '  return createAppHandler({',
+      '    assets,',
+      '    defaultTitle: "My app",',
+      '    notFound: "<h1>Page not found</h1>",',
+      '  });',
+      '}'
+    ))
+    Notes   = (@(
+      '## Runtime',
+      '',
+      'Handlers use standard `Request` and `Response` objects, so the same code runs on Bun, Node, and edge runtimes.',
+      'The route table is provided by `@kiln-js/vite-plugin`.'
+    ) -join "`n")
+  }
+
+  "client" = @{
+    Install = (Fenced "bash" @("bun add {{NAME}}"))
+    Usage   = ((@(
+      (Fenced "tsx" @(
+        'import { createClient } from "@kiln-js/client";',
+        '',
+        'createClient().then((client) => client.start());'
+      )),
+      '',
+      (Fenced "tsx" @(
+        'import { Link } from "@kiln-js/client";',
+        '',
+        'export default function Layout({ children }: { children: React.ReactNode }) {',
+        '  return (',
+        '    <>',
+        '      <nav><Link href="/">Home</Link> <Link href="/about">About</Link></nav>',
+        '      {children}',
+        '    </>',
+        '  );',
+        '}'
+      ))
+    )) -join "`n")
+    Notes   = (@(
+      '## Navigation',
+      '',
+      '`Link` navigates without a full reload. Modifier clicks (Ctrl, Cmd, Shift, middle button) keep the default browser behavior.'
+    ) -join "`n")
+  }
+
+  "md" = @{
+    Install = (Fenced "bash" @("bun add -d {{NAME}}"))
+    Usage   = (Fenced "ts" @(
+      'import { defineConfig } from "vite";',
+      'import { md } from "@kiln-js/md";',
+      '',
+      'export default defineConfig({',
+      '  plugins: [md({ dir: "app/pages", components: "app/markdown.tsx" })],',
+      '});'
+    ))
+    Notes   = (@(
+      '## Styling',
+      '',
+      'Every Markdown tag is rendered by a component in the module you pass as `components`.',
+      'Tags you do not override render as plain HTML. Markdown files in `app/pages` become routes.'
+    ) -join "`n")
+  }
+
+  "adapter-vercel" = @{
+    Install = (Fenced "bash" @("bun add -d {{NAME}}"))
+    Usage   = (Fenced "ts" @(
+      'import { adaptVercel } from "@kiln-js/adapter-vercel";',
+      '',
+      'await adaptVercel({',
+      '  root: process.cwd(),',
+      '  clientOut: "dist/client",',
+      '  serverOut: "dist/server",',
+      '  clientRel: "app/client.tsx",',
+      '});'
+    ))
+    Notes   = (@(
+      '## Requirements',
+      '',
+      'Bun at build time, and the Edge runtime only. Edge functions cannot use Node built-ins such as `node:fs`.'
+    ) -join "`n")
+  }
+
+  "cli" = @{
+    Install = (Fenced "bash" @("bun add -g {{NAME}}"))
+    Usage   = (Fenced "bash" @(
+      'kiln create my-app',
+      'cd my-app',
+      'bun run dev'
+    ))
+    Notes   = (@(
+      '## Commands',
+      '',
+      '| Command | Purpose |',
+      '|---|---|',
+      '| `kiln create [name]` | Scaffold a project |',
+      '| `kiln dev` | Dev server with SSR and hot reload |',
+      '| `kiln build [--target vercel]` | Production build |',
+      '| `kiln start` | Serve the production build |',
+      '| `kiln routes` | Print the route table |',
+      '| `kiln generate` | Create a page, API route, or layout |',
+      '',
+      'Requires [Bun](https://bun.sh) 1.1 or later.'
+    ) -join "`n")
+  }
+}
+
+function New-Readme([string]$folder, $json) {
+  $snip = $snippets[$folder]
+  $name = $json.name
+  $desc = if ($json.description) { $json.description } else { "Part of the Kiln framework." }
+  $license = if ($json.license) { $json.license } else { "MIT" }
+
+  $text = $readmeTemplate
+  $text = $text.Replace("{{NAME}}", $name)
+  $text = $text.Replace("{{BADGE}}", [System.Uri]::EscapeDataString($name))
+  $text = $text.Replace("{{DESC}}", $desc)
+  $text = $text.Replace("{{ORG}}", $Org)
+  $text = $text.Replace("{{INSTALL}}", $snip.Install.Replace("{{NAME}}", $name))
+  $text = $text.Replace("{{USAGE}}", $snip.Usage)
+  $text = $text.Replace("{{NOTES}}", $snip.Notes)
+  $text = $text.Replace("{{LICENSE}}", $license)
+  return $text + "`n"
+}
+
+# Workflow copied into each split repository. It publishes to npm on a v* tag.
+$publishWorkflow = @'
+name: Publish to npm
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+
+      - run: bun install
+
+      - run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+'@
+
+# ---------------------------------------------------------------------------
+# Preflight: tools and GitHub access
+# ---------------------------------------------------------------------------
+
+Step "Preflight"
+foreach ($tool in "git", "gh", "bun") {
+  if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+    throw "$tool is not installed or not on PATH"
+  }
+}
+if (-not (Test-Native "gh auth status")) { throw "Not logged in to GitHub. Run: gh auth login" }
+if (-not (Test-Native "gh api orgs/$Org")) {
+  throw "Organization '$Org' not found or not accessible. Create it at https://github.com/account/organizations/new"
+}
+Invoke-Native gh @("auth", "setup-git")
+Note "gh authenticated, organization '$Org' found"
+
+# ---------------------------------------------------------------------------
+# Publish each package
+# ---------------------------------------------------------------------------
+
+$report = @()
+
+foreach ($p in $selected) {
+  $folder = $p.Folder
+  $repo = $p.Repo
+  $json = $meta[$folder]
+  $prefix = "packages/$folder"
+  $readmeRel = "$prefix/README.md"
+  $slug = "$Org/$repo"
+
+  Step "$($json.name)  ->  github.com/$slug"
+
+  # 1. Write the README and commit it in the monorepo, so the split includes it.
+  $readmeAbs = Join-Path $root "packages\$folder\README.md"
+  [System.IO.File]::WriteAllText($readmeAbs, (New-Readme $folder $json), $utf8)
+
+  $dirty = @(git status --porcelain -- $prefix) | Where-Object { $_ -notmatch "README\.md$" }
+  if ($dirty) { throw "Commit your changes in $prefix first:`n$($dirty -join "`n")" }
+
+  Invoke-Native git @("add", "--", $readmeRel)
+  if (git diff --cached --name-only -- $readmeRel) {
+    Invoke-Native git @("commit", "-m", "docs($folder): generate README", "--", $readmeRel)
+    Note "committed README.md"
+  } else {
+    Note "README.md unchanged"
+  }
+
+  # 2. Split the package's history into its own branch.
+  Step "Splitting $prefix history"
+  if (Test-Native "git rev-parse --verify --quiet split/$folder") {
+    Invoke-Native git @("branch", "-D", "split/$folder")
+  }
+  Invoke-Native git @("subtree", "split", "--prefix", $prefix, "-b", "split/$folder")
+  Note "branch split/$folder created"
+
+  # 3. Create the repository if it does not exist.
+  Step "Repository $slug"
+  $desc = if ($json.description) { $json.description } else { "Part of the Kiln framework: $($json.name)" }
+
+  $exists = cmd /c "gh repo view $slug >nul 2>&1"
+  if ($LASTEXITCODE -eq 0) {
+    Note "exists"
+  } else {
+    $out = & gh repo create $slug --public --description $desc 2>&1
+    if ($LASTEXITCODE -ne 0) {
+      throw "gh repo create $slug failed:`n$($out -join "`n")"
+    }
+    Note "created"
+  }
+
+  # 4. Build a standalone copy of the package in a temporary worktree.
+  $tmp = Join-Path $env:TEMP "kiln-publish-$folder"
+  if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+  git worktree prune
+  Invoke-Native git @("worktree", "add", "--force", $tmp, "split/$folder")
+
+  try {
+    Copy-Item (Join-Path $root "tsconfig.base.json") (Join-Path $tmp "tsconfig.base.json") -Force
+    $license = Join-Path $root "LICENSE"
+    if (Test-Path $license) {
+      Copy-Item $license (Join-Path $tmp "LICENSE") -Force
+    } else {
+      Write-Warning "No LICENSE at the monorepo root; the standalone repository will have none."
+    }
+
+    # tsconfig.json extends the monorepo base, which the standalone repo does not contain.
+    $tsPath = Join-Path $tmp "tsconfig.json"
+    $ts = [System.IO.File]::ReadAllText($tsPath).Replace('"../../tsconfig.base.json"', '"./tsconfig.base.json"')
+    [System.IO.File]::WriteAllText($tsPath, $ts, $utf8)
+
+    # package.json: point repository and homepage at the new repo, and turn
+    # internal "*" ranges into real published versions.
+    $pkgPath = Join-Path $tmp "package.json"
+    $pkg = [System.IO.File]::ReadAllText($pkgPath) | ConvertFrom-Json
+    $pkg | Add-Member -NotePropertyName repository -NotePropertyValue ([pscustomobject]@{ type = "git"; url = "git+https://github.com/$slug.git" }) -Force
+    $pkg | Add-Member -NotePropertyName homepage -NotePropertyValue "https://github.com/$slug#readme" -Force
+    $pkg | Add-Member -NotePropertyName bugs -NotePropertyValue ([pscustomobject]@{ url = "https://github.com/$slug/issues" }) -Force
+
+    foreach ($section in "dependencies", "peerDependencies", "devDependencies") {
+      $deps = $pkg.$section
+      if (-not $deps) { continue }
+      foreach ($prop in @($deps.PSObject.Properties)) {
+        if ($prop.Value -ne "*" -or -not $prop.Name.StartsWith("$Scope/")) { continue }
+        if (-not $versions.ContainsKey($prop.Name)) {
+          throw "$($json.name): no local version known for $($prop.Name)"
+        }
+        $prop.Value = "^$($versions[$prop.Name])"
+      }
+    }
+    [System.IO.File]::WriteAllText($pkgPath, (($pkg | ConvertTo-Json -Depth 20) + "`n"), $utf8)
+
+    [System.IO.File]::WriteAllText((Join-Path $tmp ".gitignore"), "node_modules/`ndist/`n*.tgz`n.kiln/`n.vercel/`n.env.local`n", $utf8)
+
+    $wf = Join-Path $tmp ".github\workflows"
+    New-Item -ItemType Directory -Force -Path $wf | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $wf "publish.yml"), $publishWorkflow, $utf8)
+
+    Invoke-Native git @("-C", $tmp, "add", "-A")
+    if (git -C $tmp status --porcelain) {
+      Invoke-Native git @("-C", $tmp, "commit", "-m", "chore: standalone repository for $($json.name)")
+    }
+
+    # 5. Push to the repository's main branch.
+    Step "Pushing to $slug"
+    Invoke-Native git @("-C", $tmp, "push", "--force", "https://github.com/$slug.git", "HEAD:refs/heads/main")
+
+    Invoke-Native gh @("repo", "edit", $slug, "--description", $desc, "--homepage", "https://github.com/$Org/kiln")
+    foreach ($topic in "kiln", "react", "vite", "ssr") {
+      Invoke-Native gh @("repo", "edit", $slug, "--add-topic", $topic)
+    }
+    Note "description, homepage, and topics set"
+
+    # 6. Optional: publish to npm from the standalone copy.
+    if ($PublishNpm) {
+      Step "npm: $($json.name)@$($json.version)"
+      if (Test-Native "npm view $($json.name)@$($json.version) version") {
+        Note "already on npm, skipped"
+      } else {
+        Push-Location $tmp
+        try {
+          Invoke-Native bun @("install")
+          Invoke-Native npm @("publish", "--access", "public")
+        } finally {
+          Pop-Location
+        }
+        Note "published"
+      }
+    }
+
+    $report += "https://github.com/$slug"
+  }
+  finally {
+    Set-Location $root
+    if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+    git worktree prune
+  }
+}
+
+Step "Done"
+foreach ($url in $report) { Write-Host "  $url" -ForegroundColor Green }

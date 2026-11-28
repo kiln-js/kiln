@@ -4,6 +4,7 @@ import path from "node:path";
 import inquirer from "inquirer";
 import { log } from "./log";
 import { projectFiles, type ProjectOptions } from "./templates";
+import { spawn } from "node:child_process";
 
 export async function runCreate(nameArg?: string) {
   const answers = await inquirer.prompt<ProjectOptions & { install: boolean }>([
@@ -99,8 +100,10 @@ export async function runCreate(nameArg?: string) {
 
   if (answers.install) {
     log.step("Installing dependencies");
-    const proc = Bun.spawn(["bun", "install"], { cwd: dir, stdout: "inherit", stderr: "inherit" });
-    if ((await proc.exited) !== 0) log.error("bun install failed");
+    await new Promise<void>(async (resolve, reject) => {
+      const proc = spawn("bun", ["install"], { cwd: dir, stdio: "inherit", shell: true });
+      proc.on("exit", (code) => (code === 0 ? resolve() : reject(new Error("bun install failed"))));
+    });
   }
 
   log.info(`Next: cd ${options.name} && bun run dev`);

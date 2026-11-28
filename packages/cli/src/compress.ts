@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { brotliCompressSync, gzipSync, constants } from "node:zlib";
 
 type Encoding = "br" | "gzip";
@@ -6,12 +8,29 @@ const COMPRESSIBLE = /^(text\/|application\/(javascript|json|xml|xhtml\+xml|wasm
 const MIN_SIZE = 1024;
 const MAX_CACHE = 64;
 
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+};
+
 const staticCache = new Map<string, Uint8Array<ArrayBuffer>>();
 
 function cacheSet(key: string, value: Uint8Array<ArrayBuffer>) {
-  if (staticCache.size >= MAX_CACHE) {
-    staticCache.delete(staticCache.keys().next().value!);
-  }
+  if (staticCache.size >= MAX_CACHE) staticCache.delete(staticCache.keys().next().value!);
   staticCache.set(key, value);
 }
 
@@ -31,35 +50,49 @@ function encode(body: Uint8Array, encoding: Encoding): Uint8Array<ArrayBuffer> {
   return new Uint8Array(out);
 }
 
-// Compresses a dynamic response, such as SSR HTML or JSON.
+// Dynamic responses. Streamed bodies (SSR streaming) are compressed while they flow,
+// so the browser still gets the shell early. Streams use gzip because they can't be measured first.
 export async function compressResponse(req: Request, res: Response): Promise<Response> {
   const headers = new Headers(res.headers);
   headers.append("vary", "Accept-Encoding");
 
-  const encoding = pickEncoding(req.headers.get("accept-encoding"));
+  const accept = req.headers.get("accept-encoding");
   const type = headers.get("content-type") ?? "";
-  if (!encoding || !COMPRESSIBLE.test(type) || headers.has("content-encoding") || !res.body) {
+  const skip =
+    !res.body ||
+    req.method === "HEAD" ||
+    headers.has("content-encoding") ||
+    !COMPRESSIBLE.test(type) ||
+    !pickEncoding(accept);
+
+  if (skip || !res.body) return new Response(res.body, { status: res.status, headers });
+
+  if (!(accept ?? "").toLowerCase().includes("gzip")) {
+    // Brotli needs the whole body, which would stop streaming. Send it uncompressed instead.
     return new Response(res.body, { status: res.status, headers });
   }
 
-  const raw = new Uint8Array(await res.arrayBuffer());
-  if (raw.byteLength < MIN_SIZE) return new Response(raw, { status: res.status, headers });
-
-  const out = encode(raw, encoding);
-  headers.set("content-encoding", encoding);
-  headers.set("content-length", String(out.byteLength));
-  return new Response(out, { status: res.status, headers });
+  headers.delete("content-length");
+  headers.set("content-encoding", "gzip");
+  const gzipped = res.body.pipeThrough(new CompressionStream("gzip"));
+  return new Response(gzipped, { status: res.status, headers });
 }
 
-// Serves a file from dist/client with caching, ETags, and compression.
+// Static files from dist/client, with caching, ETags, and compression.
 export async function serveStatic(req: Request, filePath: string): Promise<Response | null> {
-  const file = Bun.file(filePath);
-  if (!(await file.exists())) return null;
+  let stat: fs.Stats;
+  try {
+    stat = await fs.promises.stat(filePath);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile()) return null;
 
-  const etag = `W/"${file.size}-${file.lastModified}"`;
+  const type = MIME[path.extname(filePath).toLowerCase()] ?? "application/octet-stream";
+  const etag = `W/"${stat.size}-${stat.mtimeMs}"`;
   const isHashed = /[\\/]assets[\\/]/.test(filePath);
   const headers = new Headers({
-    "content-type": file.type,
+    "content-type": type,
     etag,
     "cache-control": isHashed ? "public, max-age=31536000, immutable" : "no-cache",
     vary: "Accept-Encoding",
@@ -69,15 +102,17 @@ export async function serveStatic(req: Request, filePath: string): Promise<Respo
     return new Response(null, { status: 304, headers });
   }
 
+  const raw = new Uint8Array(await fs.promises.readFile(filePath));
   const encoding = pickEncoding(req.headers.get("accept-encoding"));
-  if (!encoding || !COMPRESSIBLE.test(file.type) || file.size < MIN_SIZE) {
-    return new Response(file, { headers });
+  if (!encoding || !COMPRESSIBLE.test(type) || raw.byteLength < MIN_SIZE) {
+    headers.set("content-length", String(raw.byteLength));
+    return new Response(raw, { headers });
   }
 
   const key = `${filePath}|${etag}|${encoding}`;
   let body = staticCache.get(key);
   if (!body) {
-    body = encode(new Uint8Array(await file.arrayBuffer()), encoding);
+    body = encode(raw, encoding);
     cacheSet(key, body);
   }
 

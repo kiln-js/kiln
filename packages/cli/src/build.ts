@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { build } from "vite";
+import { kiln } from "@kiln-js/vite-plugin";
 import { adaptVercel } from "@kiln-js/adapter-vercel";
 import { paths } from "./paths";
 import { resolveEntries } from "./entries";
 import { loadEnvFiles } from "./env";
 import { log, task, box, colors, formatBytes, formatDuration } from "./log";
-import { kiln } from "@kiln-js/vite-plugin";
+import { detectEngine } from "./engine";
 
 const TARGETS = ["none", "vercel"];
 
@@ -26,10 +27,15 @@ export async function runBuild(target = "none") {
   const total = performance.now();
   loadEnvFiles("production");
 
+  const engine = detectEngine();
   const entries = resolveEntries();
-  const plugins = kiln({ pagesDir: paths.pagesDir, apiDir: paths.apiDir });
+  const plugins = kiln({
+    pagesDir: paths.pagesDir,
+    apiDir: paths.apiDir,
+    appDir: path.join(paths.root, "app"),
+  });
 
-  log.info(`Building for production ${colors.gray(`· target ${target}`)}`);
+  log.info(`Building for production ${colors.gray(`· target ${target} · ${engine.label}`)}`);
 
   await task("client bundle", () =>
     build({
@@ -60,12 +66,13 @@ export async function runBuild(target = "none") {
   );
 
   if (target === "vercel") {
-    await task("vercel output", () =>
+    await task(`vercel output (${engine.bundler})`, () =>
       adaptVercel({
         root: paths.root,
         clientOut: paths.clientOut,
         serverOut: paths.serverOut,
         clientRel: entries.clientRel,
+        bundler: engine.bundler,
       })
     );
   }
@@ -74,6 +81,7 @@ export async function runBuild(target = "none") {
     `${colors.bold("Build complete")} ${colors.gray(formatDuration(performance.now() - total))}`,
     `${colors.sky("client")}  ${formatBytes(dirSize(paths.clientOut))}`,
     `${colors.violet("server")}  ${formatBytes(dirSize(paths.serverOut))}`,
+    `${colors.gray("engine")}  ${engine.label}`,
   ];
   if (target === "vercel") {
     lines.push(`${colors.fire("vercel")}  .vercel/output ${colors.dim("→ vercel deploy --prebuilt")}`);

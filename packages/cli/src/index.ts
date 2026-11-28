@@ -5,28 +5,29 @@ import { runStart } from "./start";
 import { printRoutes } from "./routes";
 import { runCreate } from "./create";
 import { runGenerate, type GenerateOptions } from "./generate";
+import { runTypecheck } from "./typecheck";
+import { runDoctor } from "./doctor";
+import { runTests } from "./test";
 import { banner } from "./log";
 import { printError } from "./errors";
 
-const VERSION = "0.1.0";
+const VERSION = "0.1.5";
 
-// Wraps each command so failures print a styled error instead of a stack dump.
 const run =
   <A extends unknown[]>(fn: (...args: A) => unknown) =>
-  async (...args: A) => {
-    try {
-      await fn(...args);
-    } catch (err) {
-      printError(err, "while running kiln");
-      process.exitCode = 1;
-    }
-  };
+    async (...args: A) => {
+      try {
+        const result = await fn(...args);
+        if (typeof result === "number" && result !== 0) process.exitCode = result;
+      } catch (err) {
+        printError(err, "while running kiln");
+        process.exitCode = 1;
+      }
+    };
 
 const cli = cac("kiln");
 
-cli
-  .command("create [name]", "Scaffold a new Kiln app")
-  .action(run((name?: string) => runCreate(name)));
+cli.command("create [name]", "Scaffold a new Kiln app").action(run((name?: string) => runCreate(name)));
 
 cli
   .command("dev", "Start the dev server with SSR and HMR")
@@ -54,6 +55,14 @@ cli
   .action(run((kind: string | undefined, name: string | undefined, options: GenerateOptions) =>
     runGenerate(kind, name, options)
   ));
+
+cli.command("typecheck", "Run TypeScript over the project").action(run(() => runTypecheck()));
+
+cli.command("doctor", "Check the project and its environment").action(run(() => runDoctor()));
+
+cli
+  .command("test [...paths]", "Render every page and report errors")
+  .action(run((paths: string[]) => runTests(paths ?? [])));
 
 const first = process.argv[2];
 if (first && !first.startsWith("-")) banner(VERSION);
