@@ -12,8 +12,12 @@
   },
   "repository": "github:kiln-js/adapter-node",
   "homepage": "https://kiln-js.vercel.app",
-  "files": ["dist"],
-  "engines": { "node": ">=18" },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "build": "node ../../scripts/build.mjs adapter-node",
     "typecheck": "tsc -p tsconfig.json --noEmit"
