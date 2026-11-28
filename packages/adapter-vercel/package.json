@@ -10,6 +10,8 @@
       "import": "./dist/index.js"
     }
   },
+  "repository": "github:kiln-js/adapter-vercel",
+  "homepage": "https://kiln-js.vercel.app",
   "files": [
     "dist"
   ],

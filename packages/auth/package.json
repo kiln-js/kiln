@@ -1,31 +1,51 @@
 {
-  "name": "@kiln-js/auth",
-  "version": "0.2.0",
-  "description": "Sessions, password and OAuth sign-in, and hooks for Kiln apps",
-  "license": "MIT",
-  "type": "module",
-  "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }
-  },
-  "files": ["dist", "README.md"],
-  "keywords": ["kiln", "auth", "session", "oauth", "react"],
-  "publishConfig": { "access": "public" },
-  "engines": { "node": ">=18" },
-  "scripts": {
-    "build": "node ../../scripts/build.mjs auth",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
-  },
-  "dependencies": {
-    "@kiln-js/core": "*"
-  },
-  "peerDependencies": {
-    "drizzle-orm": ">=0.30.0"
-  },
-  "peerDependenciesMeta": {
-    "drizzle-orm": { "optional": true }
-  },
-  "devDependencies": {
-    "@types/node": "^22.0.0",
-    "drizzle-orm": "^0.38.3"
-  }
+    "name": "@kiln-js/auth",
+    "version": "0.2.0",
+    "description": "Sessions, password and OAuth sign-in, and hooks for Kiln apps",
+    "license": "MIT",
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        }
+    },
+    "files": [
+        "dist",
+        "README.md"
+    ],
+    "keywords": [
+        "kiln",
+        "auth",
+        "session",
+        "oauth",
+        "react"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "engines": {
+        "node": ">=18"
+    },
+    "repository": "github:kiln-js/auth",
+    "homepage": "https://kiln-js.vercel.app",
+    "scripts": {
+        "build": "node ../../scripts/build.mjs auth",
+        "typecheck": "tsc -p tsconfig.json --noEmit"
+    },
+    "dependencies": {
+        "@kiln-js/core": "*"
+    },
+    "peerDependencies": {
+        "drizzle-orm": ">=0.30.0"
+    },
+    "peerDependenciesMeta": {
+        "drizzle-orm": {
+            "optional": true
+        }
+    },
+    "devDependencies": {
+        "@types/node": "^22.0.0",
+        "drizzle-orm": "^0.38.3"
+    }
 }

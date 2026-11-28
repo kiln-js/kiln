@@ -12,6 +12,8 @@
         "build": "bun build ./src/index.ts --outdir ./dist --target node --packages external --banner '#!/usr/bin/env node' && tsc -p tsconfig.json --emitDeclarationOnly",
         "typecheck": "tsc -p tsconfig.json --noEmit"
     },
+    "repository": "github:kiln-js/cli",
+    "homepage": "https://kiln-js.vercel.app",
     "dependencies": {
         "@kiln-js/adapter-vercel": "*",
         "@kiln-js/core": "*",

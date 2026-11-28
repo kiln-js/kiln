@@ -25,6 +25,8 @@
         "react",
         "ssr"
     ],
+    "repository": "github:kiln-js/md",
+    "homepage": "https://kiln-js.vercel.app",
     "publishConfig": {
         "access": "public"
     },
