@@ -5,7 +5,7 @@ export { HeadProvider, Title } from "./head";
 export type { HeadSink } from "./head";
 export { defineEnv } from "./env";
 export type { EnvField, EnvType, EnvOf } from "./env";
-export { HttpError, notFound, forbidden, redirect } from "./errors";
+export { HttpError, ValidationError, notFound, forbidden, redirect } from "./errors";
 export { ClientOnly, useIsClient } from "./client-only";
 export { island, IslandContext } from "./island";
 export { defer, Await } from "./stream";
