@@ -20,6 +20,7 @@ const tscBin = require.resolve("typescript/bin/tsc");
 // Dependency order: a package is built after the packages it imports.
 const PACKAGES = [
     { dir: "core", entries: ["src/index.ts", "src/scan.ts"], platform: "node" },
+    { dir: "cache", entries: ["src/index.ts"], platform: "node" },
     { dir: "server", entries: ["src/index.ts"], platform: "node" },
     { dir: "testing", entries: ["src/index.ts"], platform: "node" },
     { dir: "image", entries: ["src/index.ts"], platform: "node" },
