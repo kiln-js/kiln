@@ -16,6 +16,12 @@ export interface RouteRecord {
   layouts: string[];
 }
 
+export interface SpecialRecord {
+  file: string;
+  pattern: string;   // folder URL + "/*rest", so it covers every URL under that folder
+  layouts: string[];
+}
+
 export interface ApiRouteRecord {
   file: string;
   pattern: string;
@@ -88,6 +94,32 @@ function compareRoutes(a: { segments: Segment[] }, b: { segments: Segment[] }): 
     if (d !== 0) return d;
   }
   return 0;
+}
+
+export function scanSpecials(pagesDir: string, name: "_error" | "_not-found"): SpecialRecord[] {
+  if (!fs.existsSync(pagesDir)) return [];
+  const found: (SpecialRecord & { segments: Segment[] })[] = [];
+
+  for (const file of walk(pagesDir)) {
+    const base = path.basename(file);
+    if (!base.startsWith(`${name}.`) || !PAGE_EXT_RE.test(base)) continue;
+
+    const dir = path.relative(pagesDir, path.dirname(file)).replace(/\\/g, "/");
+    const segments = (dir === "" ? [] : dir.split("/"))
+      .filter((p) => !GROUP_RE.test(p))
+      .map(toSegment);
+    const folder = segments.length ? toPattern(segments) : "";
+    const rel = path.relative(pagesDir, file).replace(/\\/g, "/");
+
+    found.push({
+      file,
+      pattern: `${folder}/*rest`,
+      layouts: findLayouts(pagesDir, rel),
+      segments: [...segments, { type: "splat", name: "rest" }],
+    });
+  }
+
+  return found.sort(compareRoutes).map(({ file, pattern, layouts }) => ({ file, pattern, layouts }));
 }
 
 export function scanRoutes(pagesDir: string): RouteRecord[] {
