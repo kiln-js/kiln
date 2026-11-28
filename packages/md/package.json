@@ -1,6 +1,6 @@
 {
     "name": "@kiln-js/md",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "Markdown pages for Kiln with customizable tag components",
     "license": "MIT",
     "type": "module",
