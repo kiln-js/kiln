@@ -14,7 +14,7 @@ export interface ProjectOptions {
 // Change these in one place when the npm scope or versions change.
 const SCOPE = "@kiln-js";
 const CLI_PACKAGE = "kiln";
-const KILN_VERSION = "0.4.0";
+const KILN_VERSION = "0.4.1";
 const VITE_VERSION = "5.4.21";
 
 const pkg = (name: string) => `${SCOPE}/${name}`;
