@@ -20,5 +20,8 @@
         "typecheck": "tsc -p tsconfig.json --noEmit"
     },
     "repository": "github:kiln-js/image",
-    "homepage": "https://kiln-js.vercel.app"
+    "homepage": "https://kiln-js.vercel.app",
+    "dependencies": {
+        "@types/react": "^19.3.3"
+    }
 }
