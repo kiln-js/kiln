@@ -282,6 +282,23 @@ $snippets = @{
       'Requires [Bun](https://bun.sh) 1.1 or later.'
     ) -join "`n")
   }
+
+    "auth" = @{
+    Install = (Fenced "bash" @("bun add {{NAME}}"))
+    Usage   = (Fenced "ts" @(
+      'import { defineAuth } from "@kiln-js/auth";',
+      '',
+      'export const auth = defineAuth({',
+      '  // Configure your authentication provider',
+      '});'
+    ))
+    Notes   = (@(
+      '## Authentication',
+      '',
+      'Configure authentication using the providers and adapters supported by Kiln Auth.',
+      'See the Kiln documentation for setup instructions.'
+    ) -join "`n")
+  }
 }
 
 function New-Readme([string]$folder, $json) {
