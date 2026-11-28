@@ -1,6 +1,6 @@
 {
     "name": "@kiln-js/client",
-    "version": "0.4.2",
+    "version": "0.4.3",
     "type": "module",
     "exports": {
         ".": {
@@ -16,7 +16,7 @@
         "build": "bun build ./src/index.ts --outdir ./dist --target browser --format esm --external react --external react-dom && tsc -p tsconfig.json --emitDeclarationOnly",
         "typecheck": "tsc -p tsconfig.json --noEmit"
     },
-    "repository": "github:kiln-js/cli",
+    "repository": "github:kiln-js/client",
     "homepage": "https://kiln-js.vercel.app",
     "dependencies": {
         "@kiln-js/core": "*"
