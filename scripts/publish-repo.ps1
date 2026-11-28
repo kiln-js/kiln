@@ -88,6 +88,8 @@ $packages = @(
   [pscustomobject]@{ Folder = "client";         Repo = "client" },
   [pscustomobject]@{ Folder = "md";             Repo = "md" },
   [pscustomobject]@{ Folder = "adapter-vercel"; Repo = "adapter-vercel" },
+  [pscustomobject]@{ Folder = "adapter-bun";    Repo = "adapter-bun" },
+  [pscustomobject]@{ Folder = "adapter-node";   Repo = "adapter-node" },
   [pscustomobject]@{ Folder = "cli";            Repo = "cli" },
   [pscustomobject]@{ Folder = "auth";           Repo = "auth" },
   [pscustomobject]@{ Folder = "cache";          Repo = "cache" }
