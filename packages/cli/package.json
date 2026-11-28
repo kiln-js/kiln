@@ -1,6 +1,6 @@
 {
     "name": "@kiln-js/cli",
-    "version": "0.2.0",
+    "version": "0.2.0-hotfix",
     "type": "module",
     "bin": {
         "kiln": "./dist/index.js"

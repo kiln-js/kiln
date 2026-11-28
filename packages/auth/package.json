@@ -1,6 +1,6 @@
 {
     "name": "@kiln-js/auth",
-    "version": "0.2.0",
+    "version": "0.2.0-hotfix",
     "description": "Sessions, password and OAuth sign-in, and hooks for Kiln apps",
     "license": "MIT",
     "type": "module",
