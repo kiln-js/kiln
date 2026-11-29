@@ -1,5 +1,0 @@
-node_modules
-dist
-.kiln
-.env.local
-.vercel
