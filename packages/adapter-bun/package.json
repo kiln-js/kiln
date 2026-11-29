@@ -1,6 +1,6 @@
 {
   "name": "@kiln-js/adapter-bun",
-  "version": "0.4.5",
+  "version": "0.4.51",
   "description": "Bun production server for the Kiln framework",
   "license": "MIT",
   "type": "module",
