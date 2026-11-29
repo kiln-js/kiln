@@ -39,6 +39,11 @@ export async function adaptBun(opts: BunAdapterOptions): Promise<void> {
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
+// The server bundle loads React, which picks its production build from
+// NODE_ENV. Force it before the first import so a bare
+// \`bun dist/bun/server.mjs\` never runs development React.
+process.env.NODE_ENV ??= "production";
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientOut = path.resolve(here, ${JSON.stringify(clientRel)});
 const require = createRequire(import.meta.url);
@@ -57,21 +62,29 @@ const { createHandler } = await import(pathToFileURL(path.resolve(here, ${JSON.s
 const handler = createHandler(assets);
 
 function pathnameOf(url) {
-  const q = url.indexOf("?");
-  const h = url.indexOf("#");
+  let start = url.indexOf("/", url.indexOf("://") + 3);
+  if (start === -1) start = 0;
   let stop = url.length;
+  const q = url.indexOf("?", start);
+  const h = url.indexOf("#", start);
   if (q !== -1) stop = q;
   if (h !== -1 && h < stop) stop = h;
-  return url.slice(0, stop);
+  return url.slice(start, stop);
+}
+
+function hasExtension(pathname) {
+  const lastSlash = pathname.lastIndexOf("/");
+  const lastDot = pathname.lastIndexOf(".");
+  return lastDot > lastSlash && lastDot < pathname.length - 1;
 }
 
 export function start(port = Number(process.env.PORT || readConfig().server?.port || ${port})) {
   return Bun.serve({
     port,
     async fetch(req) {
-      const url = new URL(req.url);
-      const pathname = pathnameOf(url.pathname + url.search);
-      if (pathname !== "/" && path.extname(pathname)) {
+      // Hot path: one string scan, no URL object, no path.extname regex.
+      const pathname = pathnameOf(req.url);
+      if (pathname !== "/" && hasExtension(pathname)) {
         let decoded;
         try { decoded = decodeURIComponent(pathname); } catch { return new Response("Bad Request", { status: 400 }); }
         const filePath = path.join(clientOut, decoded);

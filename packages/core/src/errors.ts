@@ -27,7 +27,9 @@ export function forbidden(message?: string): never {
   throw new HttpError(403, message);
 }
 
-export class ValidationError extends Error {
+// A validation failure is a 422 HttpError, so loaders, actions, and API
+// routes can treat it like any other request error.
+export class ValidationError extends HttpError {
   readonly errors: Record<string, string>;
   readonly values: Record<string, unknown>;
 
@@ -36,7 +38,7 @@ export class ValidationError extends Error {
     values: Record<string, unknown> = {},
     message = "Validation failed",
   ) {
-    super(message);
+    super(422, message);
     this.name = "ValidationError";
     this.errors = errors;
     this.values = values;

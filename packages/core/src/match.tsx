@@ -14,31 +14,49 @@ function segments(route: object, pattern: string): string[] {
   return cached;
 }
 
+// Matches routes against a pathname. The pathname is split once per call and
+// empty segments (leading/trailing/duplicate slashes) are skipped while
+// walking, instead of allocating a second filtered array on every request.
 export function matchRoute<R extends { pattern: string }>(routes: R[], pathname: string) {
-  const parts = pathname.split("/").filter(Boolean);
+  const raw = pathname.split("/");
+  const total = raw.length;
   for (const route of routes) {
     const segs = segments(route, route.pattern);
     const params: Record<string, string> = {};
     let ok = true;
     let i = 0;
     for (const seg of segs) {
+      // Skip empty segments produced by leading, trailing, or duplicate slashes.
+      while (i < total && raw[i] === "") i++;
       if (seg.charCodeAt(0) === 42 /* * */) {
-        params[seg.slice(1)] = parts.slice(i).map(decodeURIComponent).join("/");
-        i = parts.length;
+        // Splat: every remaining non-empty segment, decoded, joined by "/".
+        let out = "";
+        let joiner = "";
+        for (let j = i; j < total; j++) {
+          const part = raw[j];
+          if (part === "") continue;
+          out += joiner + decodeURIComponent(part);
+          joiner = "/";
+        }
+        params[seg.slice(1)] = out;
+        i = total;
         break;
       }
-      if (i >= parts.length) {
+      if (i >= total) {
         ok = false;
         break;
       }
-      if (seg.charCodeAt(0) === 58 /* : */) params[seg.slice(1)] = decodeURIComponent(parts[i]);
-      else if (seg !== parts[i]) {
+      if (seg.charCodeAt(0) === 58 /* : */) params[seg.slice(1)] = decodeURIComponent(raw[i]);
+      else if (seg !== raw[i]) {
         ok = false;
         break;
       }
       i++;
     }
-    if (ok && i === parts.length) return { route, params };
+    if (!ok) continue;
+    // Only trailing empty segments may remain.
+    while (i < total && raw[i] === "") i++;
+    if (i === total) return { route, params };
   }
   return null;
 }

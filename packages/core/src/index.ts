@@ -1,7 +1,9 @@
 export { matchRoute, compose } from "./match";
+export { action, isAction } from "./action";
+export type { ActionFunction, ActionCallContext } from "./action";
 export { RouteProvider, usePathname, useParams } from "./router";
 export type { RouteState } from "./router";
-export { HeadProvider, Title } from "./head";
+export { HeadProvider, Title, Meta, Head } from "./head";
 export type { HeadSink } from "./head";
 export { defineEnv } from "./env";
 export type { EnvField, EnvType, EnvOf } from "./env";

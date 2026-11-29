@@ -43,7 +43,9 @@ cli
 cli
   .command("start", "Serve the production build")
   .option("--port <port>", "Port to listen on")
-  .action(run((o: { port?: number }) => runStart(Number(o.port ?? defaultPort))));
+  .option("--access-log", "Log every request (default: on at a terminal, off when piped)")
+  .option("--no-access-log", "Disable per-request logging")
+  .action(run((o: { port?: number; accessLog?: boolean }) => runStart(Number(o.port ?? defaultPort), o.accessLog)));
 
 cli.command("routes", "Print the route table").action(run(() => printRoutes()));
 

@@ -4,6 +4,11 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\publish-npmjs.ps1 -DryRun
 #   powershell -ExecutionPolicy Bypass -File scripts\publish-npmjs.ps1 -Otp 123456
 #   powershell -ExecutionPolicy Bypass -File scripts\publish-npmjs.ps1 -Only core,cache
+#   powershell -ExecutionPolicy Bypass -File scripts\publish-npmjs.ps1 -SkipBuild -SkipCheck
+#
+# -SkipBuild reuses an existing dist/ folder, and -SkipCheck skips the
+# "already published" lookups. Both save time when a one-time password is
+# about to expire.
 #
 # Prerelease versions (for example 0.2.0-hotfix) are published under a matching
 # dist-tag ("hotfix", or "next" when the identifier is numeric), never "latest".
@@ -13,7 +18,9 @@ param(
   [string]$Scope = "@kiln-js",
   [string]$Otp,
   [string[]]$Only,
-  [switch]$DryRun
+  [switch]$DryRun,
+  [switch]$SkipBuild,
+  [switch]$SkipCheck
 )
 
 $ErrorActionPreference = "Stop"
@@ -76,13 +83,17 @@ if (-not $DryRun) {
   if ($LASTEXITCODE -ne 0) { throw "Not logged in to npm. Run: npm login" }
 }
 
-Write-Host "Building all packages" -ForegroundColor Cyan
-Push-Location $root
-try {
-  bun run build
-  if ($LASTEXITCODE -ne 0) { throw "b" }
+if (-not $SkipBuild) {
+  Write-Host "Building all packages" -ForegroundColor Cyan
+  Push-Location $root
+  try {
+    bun run build
+    if ($LASTEXITCODE -ne 0) { throw "b" }
+  }
+  finally { Pop-Location }
+} else {
+  Write-Host "Skipping build (-SkipBuild)" -ForegroundColor Yellow
 }
-finally { Pop-Location }
 
 $published = 0
 foreach ($p in $packages) {
@@ -97,10 +108,14 @@ foreach ($p in $packages) {
   }
 
   # Skip versions already on npm, so reruns after a partial failure are safe.
-  $existing = cmd /c "npm view $name@$version version 2>nul"
-  if ($LASTEXITCODE -eq 0 -and $existing) {
-    Write-Host "Skipping $name@$version (already published)" -ForegroundColor Yellow
-    continue
+  # -SkipCheck is for a first publish where nothing is on npm yet: the lookups
+  # would otherwise use up most of the OTP window.
+  if (-not $SkipCheck) {
+    $existing = cmd /c "npm view $name@$version version 2>nul"
+    if ($LASTEXITCODE -eq 0 -and $existing) {
+      Write-Host "Skipping $name@$version (already published)" -ForegroundColor Yellow
+      continue
+    }
   }
 
   $original = [System.IO.File]::ReadAllText($pkgPath)

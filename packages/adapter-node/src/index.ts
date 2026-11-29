@@ -43,6 +43,11 @@ import { gzipSync } from "node:zlib";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
+// The server bundle loads React, which picks its production build from
+// NODE_ENV. Force it before the first import so a bare
+// \`node dist/node/server.mjs\` never runs development React.
+process.env.NODE_ENV ??= "production";
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientOut = path.resolve(here, ${JSON.stringify(clientRel)});
 const require = createRequire(import.meta.url);
