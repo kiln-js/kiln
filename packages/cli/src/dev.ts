@@ -10,7 +10,6 @@ import { loadEnvFiles } from "./env";
 import { log, box, colors, formatDuration } from "./log";
 import { printError, toOverlayError } from "./errors";
 import { blankPage, injectOverlay, overlayPlugin } from "./overlay";
-import { assertVersionsMatch } from "./versions";
 import { preflightImports } from "./preflight";
 import { DevStats, renderDashboard } from "./dashboard";
 
@@ -116,7 +115,6 @@ async function toWebRequest(req: IncomingMessage, origin: string): Promise<Reque
 export async function startDev(port: number) {
   assertAppFolder();
   await preflightImports();
-  assertVersionsMatch();
 
   const startedAt = performance.now();
   (globalThis as { __KILN_DEV__?: boolean }).__KILN_DEV__ = true;
