@@ -2,6 +2,7 @@ import { createElement, useState, type AnchorHTMLAttributes, type ComponentType,
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { compose, matchRoute, RouteProvider } from "@kiln-js/core";
 import { ErrorBoundary } from "./error-boundary";
+import { overlayActive, reportToOverlay, SERVER_ERROR_EVENT } from "./dev-overlay";
 import { reportHydrationMismatch } from "./hydration-viewer";
 import type { ClientRoute, KilnBoot } from "./types";
 
@@ -38,11 +39,26 @@ const dataCache = new Map<string, Promise<unknown>>();
 const isRedirect = (v: unknown): v is RedirectPayload =>
     typeof v === "object" && v !== null && typeof (v as RedirectPayload).redirect === "string";
 
+// A failed loader request. In development the dev server attaches the overlay payload,
+// so the error can open over the page the user is still looking at.
+type LoaderError = Error & { overlay?: unknown };
+
+async function loaderError(path: string, res: Response): Promise<LoaderError> {
+    const error: LoaderError = new Error(`Loader request for ${path} failed with ${res.status}`);
+    try {
+        const body = (await res.json()) as { overlay?: unknown } | null;
+        error.overlay = body?.overlay;
+    } catch {
+        // Not JSON, so there is nothing for the overlay to show.
+    }
+    return error;
+}
+
 function fetchData(path: string): Promise<unknown> {
     const request = fetch(`/__kiln/data?path=${encodeURIComponent(path)}`, {
         headers: { accept: "application/json" },
     }).then(async (res) => {
-        if (!res.ok) throw new Error(`Loader request for ${path} failed with ${res.status}`);
+        if (!res.ok) throw await loaderError(path, res);
         return res.json();
     });
     request.catch(() => dataCache.delete(path));
@@ -163,7 +179,13 @@ export async function navigate(to: string, options: NavigateOptions | boolean = 
         else if (scroll) window.scrollTo(0, 0);
         scrollToHash(url.hash);
     } catch (err) {
-        console.error("[kiln] navigation failed, loading the page normally", err);
+        console.error("[kiln] navigation failed", err);
+        // Development: keep the page on screen and open the overlay over it.
+        const payload = (err as LoaderError).overlay;
+        if (payload && overlayActive()) {
+            reportToOverlay(SERVER_ERROR_EVENT, payload);
+            return;
+        }
         location.href = url.href;
     }
 }

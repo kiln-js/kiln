@@ -123,180 +123,98 @@ export function printError(err: unknown, context: string) {
   console.error(lines.join("\n"));
 }
 
+// ---------------------------------------------------------------------------
+// Overlay payload
+// ---------------------------------------------------------------------------
+
+// What the dev overlay receives. It is serialized into the page or sent as JSON,
+// so it carries plain data only: the source snippet and the hints are computed here,
+// where the files are readable.
+export interface OverlayFrame {
+  fn: string;
+  file: string;
+  line: number;
+  column: number;
+  app: boolean;
+  editor: string | null;
+}
+
+export interface OverlayCodeLine {
+  n: number;
+  text: string;
+  hot: boolean;
+}
+
+export interface OverlayOrigin {
+  file: string;
+  line: number;
+  column: number;
+  editor: string | null;
+  code: OverlayCodeLine[];
+}
+
 export interface OverlayError {
+  id: string;
+  kind: "server" | "runtime";
+  name: string;
   message: string;
-  code?: string;
-  stack?: string;
+  method: string;
+  pathname: string;
+  forPath: string;
+  at: number;
+  stack: string;
+  origin: OverlayOrigin | null;
+  hints: Hint[];
+  frames: OverlayFrame[];
 }
 
-// ---------------------------------------------------------------------------
-// Dev overlay (HTML)
-// ---------------------------------------------------------------------------
+const relSafe = (file: string) => {
+  const n = norm(file);
+  return n.startsWith(rootNorm + "/") ? n.slice(rootNorm.length + 1) : n;
+};
 
-const OVERLAY_CSS = `
-:root {
-  --bg: #0e1116; --panel: #161b22; --line: #262d38; --text: #e6edf3; --muted: #8b949e;
-  --accent: #f85149; --link: #79c0ff; --warn: #e3b341; --hot: rgba(248, 81, 73, 0.14);
-  color-scheme: dark;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f6f8fa; --panel: #ffffff; --line: #d0d7de; --text: #1f2328; --muted: #656d76;
-    --accent: #cf222e; --link: #0550ae; --warn: #9a6700; --hot: rgba(207, 34, 46, 0.1);
-    color-scheme: light;
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text);
-  font: 14px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-.overlay[hidden] { display: none; }
-.bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 16px;
-  padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.brand { font-weight: 700; }
-.route { display: flex; gap: 8px; align-items: center; color: var(--muted);
-  font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; }
-.method { color: var(--text); font-weight: 600; }
-.actions { margin-left: auto; display: flex; gap: 8px; }
-button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 6px; cursor: pointer;
-  border: 1px solid var(--line); background: transparent; color: var(--text); }
-main { max-width: 1040px; margin: 0 auto; padding: 28px 24px 64px; display: grid; gap: 16px; }
-.kind { margin: 0; color: var(--accent); font: 600 12px ui-monospace, monospace;
-  text-transform: uppercase; letter-spacing: 0.08em; }
-.hero h1 { margin: 6px 0 10px; font-size: 22px; line-height: 1.35; word-break: break-word; }
-.where { color: var(--link); text-decoration: none; font: 13px ui-monospace, monospace; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.card h2 { margin: 0; font-size: 14px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.hint { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
-.hint h2 { color: var(--warn); }
-.hint ul { margin: 0; padding: 12px 16px 14px 36px; }
-.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  padding: 10px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
-.open { color: var(--link); text-decoration: none; }
-.code { overflow: auto; padding: 8px 0; font: 13px/1.7 ui-monospace, SFMono-Regular, Consolas, monospace; }
-.ln { display: flex; white-space: pre; padding: 0 16px; }
-.num { width: 48px; flex: none; color: var(--muted); user-select: none; }
-.ln.hot { background: var(--hot); }
-.ln.hot .txt { font-weight: 600; }
-.caret-row .txt { color: var(--accent); }
-.frames { margin: 0; padding: 8px 16px 12px 44px; }
-.frames li { padding: 4px 0; }
-.frames a { color: var(--link); text-decoration: none; font: 13px ui-monospace, monospace; word-break: break-all; }
-.fn { color: var(--muted); margin-right: 10px; font: 13px ui-monospace, monospace; }
-.none { color: var(--muted); list-style: none; margin-left: -28px; }
-details.internal { border-top: 1px solid var(--line); }
-details.internal summary { cursor: pointer; color: var(--muted); padding: 10px 16px; }
-details.internal .frames { padding-top: 0; }
-footer { text-align: center; color: var(--muted); font-size: 13px; }
-`;
+let errorSeq = 0;
 
-const OVERLAY_JS = `
-(function () {
-  var raw = document.getElementById("raw").content.textContent;
-  var copy = document.getElementById("copy");
-  copy.onclick = function () {
-    if (!navigator.clipboard) return;
-    navigator.clipboard.writeText(raw).then(function () {
-      copy.textContent = "Copied";
-      setTimeout(function () { copy.textContent = "Copy stack"; }, 1500);
-    });
-  };
-  function hide() { document.querySelector(".overlay").hidden = true; }
-  document.getElementById("dismiss").onclick = hide;
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") hide(); });
-})();
-`;
-
-function frameItem(f: Frame): string {
-  return `<li><span class="fn">${esc(f.fn)}</span><a href="${editorLink(f)}">${esc(rel(f.file))}:${f.line}:${f.column}</a></li>`;
-}
-
-function hintCard(h: Hint): string {
-  return `<section class="card hint"><h2>${esc(h.title)}</h2><ul>${h.steps
-    .map((s) => `<li>${esc(s)}</li>`)
-    .join("")}</ul></section>`;
-}
-
-function sourceCard(f: Frame): string {
-  const rows = codeLines(f, 4)
-    .map((l) => {
-      const row = `<div class="ln${l.hot ? " hot" : ""}"><span class="num">${l.n}</span><span class="txt">${esc(l.text) || " "
-        }</span></div>`;
-      if (!l.hot) return row;
-      const caret = `<div class="ln caret-row"><span class="num"></span><span class="txt" style="white-space:pre">${" ".repeat(
-        Math.max(0, f.column - 1)
-      )}<span>^</span></span></div>`;
-      return row + caret;
-    })
-    .join("");
-
-  return `<section class="card">
-    <div class="card-head"><span>Source</span><a class="open" href="${editorLink(f)}">Open in editor →</a></div>
-    <div class="code">${rows}</div>
-  </section>`;
-}
-
-export function renderDevError(err: unknown, meta: { method: string; pathname: string }): string {
+// Builds the overlay payload for an error raised while the dev server handled a request.
+export function toOverlayError(
+  err: unknown,
+  meta: { method: string; pathname: string; forPath?: string; kind?: "server" | "runtime" }
+): OverlayError {
   const error = toError(err);
   const frames = parseFrames(error.stack ?? "");
   const origin = findOrigin(frames);
-  const hints = diagnose(error, frames);
-  const appFrames = frames.filter(isAppFrame);
-  const internal = frames.filter((f) => !isAppFrame(f));
-  const time = new Date().toLocaleTimeString();
-
-  const where = origin
-    ? `<a class="where" href="${editorLink(origin)}">${esc(rel(origin.file))}:${origin.line}:${origin.column}</a>`
-    : "";
-
-  const internalBlock = internal.length
-    ? `<details class="internal"><summary>${internal.length} internal frames</summary><ol class="frames">${internal
-      .map(frameItem)
-      .join("")}</ol></details>`
-    : "";
-
-  const appList = appFrames.length
-    ? appFrames.map(frameItem).join("")
-    : `<li class="none">No frames from your code</li>`;
-
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${esc(error.name)}: ${esc(error.message)}</title>
-<style>${OVERLAY_CSS}</style>
-</head>
-<body>
-<div class="overlay">
-  <header class="bar">
-    <span class="brand">Kiln</span>
-    <span class="route"><span class="method">${esc(meta.method)}</span>${esc(meta.pathname)}</span>
-    <span class="route">${esc(time)}</span>
-    <div class="actions">
-      <button id="copy" type="button">Copy stack</button>
-      <button id="dismiss" type="button">Dismiss</button>
-    </div>
-  </header>
-  <main>
-    <section class="hero">
-      <p class="kind">${esc(error.name)}</p>
-      <h1>${esc(error.message)}</h1>
-      ${where}
-    </section>
-    ${hints.map(hintCard).join("")}
-    ${origin ? sourceCard(origin) : ""}
-    <section class="card">
-      <div class="card-head"><span>Call stack</span><span>${appFrames.length} in your code</span></div>
-      <ol class="frames">${appList}</ol>
-      ${internalBlock}
-    </section>
-    <footer>Save a file to reload. Press Esc to dismiss.</footer>
-  </main>
-</div>
-<template id="raw">${esc(error.stack ?? error.message)}</template>
-<script>${OVERLAY_JS}</script>
-</body>
-</html>`;
+  return {
+    id: `s${Date.now().toString(36)}${(errorSeq++).toString(36)}`,
+    kind: meta.kind ?? "server",
+    name: error.name,
+    message: error.message,
+    method: meta.method,
+    pathname: meta.pathname,
+    forPath: meta.forPath ?? meta.pathname,
+    at: Date.now(),
+    stack: error.stack ?? error.message,
+    origin: origin
+      ? {
+        file: relSafe(origin.file),
+        line: origin.line,
+        column: origin.column,
+        editor: editorLink(origin),
+        code: codeLines(origin, 4),
+      }
+      : null,
+    hints: diagnose(error, frames),
+    frames: frames.map((f) => {
+      const app = isAppFrame(f);
+      return {
+        fn: f.fn,
+        file: relSafe(f.file),
+        line: f.line,
+        column: f.column,
+        app,
+        editor: app ? editorLink(f) : null,
+      };
+    }),
+  };
 }
 
 // ---------------------------------------------------------------------------

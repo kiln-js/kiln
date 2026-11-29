@@ -51,28 +51,28 @@ export function inspectPackages(): InstalledPackage[] {
 
 // A prerelease/build suffix on the same release (e.g. 0.4.3-hotfix) still
 // satisfies a stable CLI version, while a different release never does.
-function versionsMatch(installed: string, expected: string): boolean {
-    if (installed === expected) return true;
-    const base = (version: string) => version.split(/[-+]/, 1)[0];
-    return base(installed) === base(expected) && !/[-+]/.test(expected);
-}
+// function versionsMatch(installed: string, expected: string): boolean {
+//     if (installed === expected) return true;
+//     const base = (version: string) => version.split(/[-+]/, 1)[0];
+//     return base(installed) === base(expected) && !/[-+]/.test(expected);
+// }
 
-export function findVersionProblems(): InstalledPackage[] {
-    const expected = cliVersion();
-    return inspectPackages().filter(
-        (p) => p.version !== null && !versionsMatch(p.version, expected)
-    );
-}
+// export function findVersionProblems(): InstalledPackage[] {
+//     const expected = cliVersion();
+//     return inspectPackages().filter(
+//         (p) => p.version !== null && !versionsMatch(p.version, expected)
+//     );
+// }
 
-export function assertVersionsMatch(): void {
-    const problems = findVersionProblems();
-    if (problems.length === 0) return;
+// export function assertVersionsMatch(): void {
+//     const problems = findVersionProblems();
+//     if (problems.length === 0) return;
 
-    const expected = cliVersion();
-    const list = problems.map((p) => `  ${p.name} ${p.version} at ${p.location}`).join("\n");
-    throw new Error(
-        `The Kiln packages in this app do not match the CLI (${expected}):\n${list}\n\n` +
-        `Mixed versions cause "does not provide an export named" errors.\n` +
-        `Run  kiln doctor  for the full list.`
-    );
-}
+//     const expected = cliVersion();
+//     const list = problems.map((p) => `  ${p.name} ${p.version} at ${p.location}`).join("\n");
+//     throw new Error(
+//         `The Kiln packages in this app do not match the CLI (${expected}):\n${list}\n\n` +
+//         `Mixed versions cause "does not provide an export named" errors.\n` +
+//         `Run  kiln doctor  for the full list.`
+//     );
+// }

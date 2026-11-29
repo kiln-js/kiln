@@ -2,6 +2,7 @@ import path from "node:path";
 import { scanApi, scanRoutes } from "@kiln-js/core/scan";
 import type { CacheStats } from "@kiln-js/vite-plugin";
 import { paths } from "./paths";
+import { devTokens, kilnMark } from "./devtheme";
 
 interface RequestEntry {
   at: number;
@@ -52,113 +53,173 @@ export class DevStats {
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const time = (ms: number) => new Date(ms).toLocaleTimeString();
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour12: false });
 const rel = (file: string) => path.relative(paths.root, file).replace(/\\/g, "/");
+
+const CSS = `
+${devTokens(":root")}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 var(--sans); }
+code, .mono { font-family: var(--mono); font-size: 13px; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 var(--s5) var(--s7); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: var(--s4) 0;
+  border-bottom: 1px solid var(--rule); }
+.brandrow { display: flex; align-items: center; gap: var(--s3); }
+h1 { margin: 0; display: inline-flex; align-items: center; gap: var(--s2); font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.env { font: 600 11px/1 var(--mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted);
+  padding: 4px 6px; border: 1px solid var(--rule); border-radius: var(--r-sm); }
+.live { font: 12px/1 var(--mono); color: var(--faint); font-variant-numeric: tabular-nums; }
+.summary { display: grid; grid-template-columns: repeat(4, 1fr); margin: var(--s6) 0 0; border-top: 1px solid var(--rule); }
+.summary > div { padding: var(--s4) var(--s4) var(--s4) 0; }
+.summary > div + div { padding-left: var(--s4); border-left: 1px solid var(--rule-soft); }
+.summary dt { font: 600 11px/1 var(--mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.summary dd { margin: var(--s3) 0 0; font-size: 30px; line-height: 1; font-weight: 600; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums; }
+.summary dd.bad { color: var(--ember-text); }
+section { margin-top: var(--s6); }
+h2 { display: flex; align-items: baseline; gap: var(--s2); margin: 0 0 var(--s2); font: 600 11px/1 var(--mono);
+  letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+h2 .n { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--faint); }
+.table { overflow-x: auto; border-top: 1px solid var(--rule); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; padding: var(--s2) var(--s3) var(--s2) 0; font: 600 11px/1.2 var(--mono); letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--rule-soft); white-space: nowrap; }
+td { padding: 9px var(--s3) 9px 0; border-bottom: 1px solid var(--rule-soft); vertical-align: baseline; white-space: nowrap;
+  font-variant-numeric: tabular-nums; color: var(--muted); }
+td.path { color: var(--text); }
+td.route { color: var(--text); font-family: var(--mono); font-size: 13px; }
+td.file { font-family: var(--mono); font-size: 13px; }
+td.num { text-align: right; padding-right: 0; }
+th.num { text-align: right; padding-right: 0; }
+.s2 { color: var(--ok); } .s3 { color: var(--info); } .s4 { color: var(--warn); } .s5 { color: var(--ember-text); }
+.mode { display: inline-block; font: 12px/1 var(--mono); color: var(--muted); }
+.empty { padding: var(--s4) 0; color: var(--muted); }
+.empty code { color: var(--text); }
+.error { padding: var(--s3) 0; border-bottom: 1px solid var(--rule-soft); }
+.error .when { font: 12px/1.4 var(--mono); color: var(--faint); font-variant-numeric: tabular-nums; }
+.error .what { margin: var(--s1) 0 0; font: 13px/1.5 var(--mono); color: var(--ember-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.error .where { font: 13px/1.5 var(--mono); color: var(--muted); }
+@media (max-width: 720px) {
+  .wrap { padding: 0 var(--s4) var(--s6); }
+  .summary { grid-template-columns: repeat(2, 1fr); }
+  .summary > div:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .summary > div:nth-child(even) { padding-left: var(--s4); }
+  .summary > div:nth-child(n + 3) { border-top: 1px solid var(--rule-soft); }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+`;
+
+// Refreshes the content in place every two seconds, and only while the tab is visible.
+// Full-page reloads would reset scroll position and flash the page.
+const SCRIPT = `
+(function () {
+  var app = document.getElementById("app");
+  function refresh() {
+    if (document.hidden) return;
+    fetch(location.pathname + "?fragment=1", { headers: { accept: "text/html" } })
+      .then(function (res) { return res.ok ? res.text() : Promise.reject(new Error(String(res.status))); })
+      .then(function (html) { app.innerHTML = html; })
+      .catch(function () { /* keep the last good view */ });
+  }
+  setInterval(refresh, 2000);
+})();
+`;
 
 function routeRows(): string {
   try {
     const pages = scanRoutes(paths.pagesDir).map(
-      (r) => `<tr><td><code>${esc(r.pattern)}</code></td><td>${esc(r.mode)}</td><td>${esc(rel(r.file))}</td></tr>`
+      (r) => `<tr><td class="route">${esc(r.pattern)}</td><td><span class="mode">${esc(r.mode)}</span></td><td class="file">${esc(rel(r.file))}</td></tr>`
     );
     const apis = scanApi(paths.apiDir).map(
-      (r) => `<tr><td><code>${esc(r.pattern)}</code></td><td>api</td><td>${esc(rel(r.file))}</td></tr>`
+      (r) => `<tr><td class="route">${esc(r.pattern)}</td><td><span class="mode">api</span></td><td class="file">${esc(rel(r.file))}</td></tr>`
     );
-    return [...pages, ...apis].join("") || `<tr><td colspan="3">No routes</td></tr>`;
+    return [...pages, ...apis].join("");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return `<tr><td colspan="3">${esc(message)}</td></tr>`;
+    return `<tr><td colspan="3" class="route">${esc(message)}</td></tr>`;
   }
 }
 
-const CSS = `
-:root { color-scheme: dark; --bg:#0e1116; --panel:#161b22; --line:#262d38; --text:#e6edf3; --muted:#8b949e; --ok:#3fb950; --warn:#d29922; --bad:#f85149; --link:#79c0ff; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; }
-header { display: flex; gap: 16px; align-items: baseline; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
-header h1 { margin: 0; font-size: 16px; }
-header span { color: var(--muted); font-size: 13px; }
-main { padding: 20px 24px 48px; display: grid; gap: 16px; max-width: 1200px; margin: 0 auto; }
-.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
-.stat b { display: block; font-size: 22px; margin-top: 4px; }
-section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-section h2 { margin: 0; font-size: 13px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th, td { text-align: left; padding: 7px 14px; border-bottom: 1px solid var(--line); }
-th { color: var(--muted); font-weight: 500; }
-code { font: 13px ui-monospace, Consolas, monospace; color: var(--link); }
-.s2 { color: var(--ok); } .s3 { color: var(--link); } .s4 { color: var(--warn); } .s5 { color: var(--bad); }
-.err { padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.err pre { margin: 6px 0 0; white-space: pre-wrap; color: var(--bad); font: 12px ui-monospace, Consolas, monospace; }
-.empty { padding: 14px; color: var(--muted); }
-@media (max-width: 800px) { .grid { grid-template-columns: repeat(2, 1fr); } }
-`;
-
-export function renderDashboard(stats: DevStats, cache: CacheStats, pathname: string): string {
+function content(stats: DevStats, cache: CacheStats): string {
   const snap = stats.snapshot();
   const uptime = Math.floor((Date.now() - snap.startedAt) / 1000);
   const lookups = cache.hits + cache.misses;
-  const hitRate = lookups === 0 ? 0 : Math.round((cache.hits / lookups) * 100);
+  const hitRate = lookups === 0 ? "–" : `${Math.round((cache.hits / lookups) * 100)}%`;
+  const routes = routeRows();
+  const routeCount = routes ? (routes.match(/<tr>/g) ?? []).length : 0;
 
   const requests = snap.requests.length
     ? snap.requests
       .map(
-        (r) => `<tr>
-            <td>${time(r.at)}</td><td>${esc(r.method)}</td><td><code>${esc(r.path)}</code></td>
-            <td class="s${Math.floor(r.status / 100)}">${r.status}</td><td>${r.ms.toFixed(0)} ms</td>
-          </tr>`
+        (r) => `<tr><td>${clock(r.at)}</td><td>${esc(r.method)}</td><td class="path">${esc(r.path)}</td>` +
+          `<td class="s${Math.floor(r.status / 100)} num">${r.status}</td><td class="num">${r.ms.toFixed(0)} ms</td></tr>`
       )
       .join("")
-    : `<tr><td colspan="5" class="empty">No requests yet. Open a page in the browser.</td></tr>`;
+    : `<tr><td colspan="5" class="empty">No requests yet. Open a page in the browser and it will appear here.</td></tr>`;
 
   const errors = snap.errors.length
     ? snap.errors
       .map(
-        (e) => `<div class="err">
-            <div>${time(e.at)} · ${esc(e.method)} <code>${esc(e.path)}</code></div>
-            <pre>${esc(e.message)}</pre>
-          </div>`
+        (e) => `<div class="error"><div class="when">${clock(e.at)} · ${esc(e.method)} ${esc(e.path)}</div>` +
+          `<p class="what">${esc(e.message)}</p></div>`
       )
       .join("")
-    : `<div class="empty">No errors</div>`;
+    : `<p class="empty">No errors this session.</p>`;
 
+  return `<header class="top">
+  <div class="brandrow">
+    <h1>${kilnMark(18)}Kiln</h1>
+    <span class="env">development</span>
+  </div>
+  <span class="live">up ${uptime}s · updated ${clock(Date.now())}</span>
+</header>
+
+<dl class="summary">
+  <div><dt>Requests</dt><dd>${snap.total}</dd></div>
+  <div><dt>Failed</dt><dd class="${snap.failed > 0 ? "bad" : ""}">${snap.failed}</dd></div>
+  <div><dt>Cache hits</dt><dd>${hitRate}</dd></div>
+  <div><dt>Invalidations</dt><dd>${cache.invalidations}</dd></div>
+</dl>
+
+<section>
+  <h2>Routes <span class="n">${routeCount}</span></h2>
+  <div class="table"><table>
+    <thead><tr><th>Pattern</th><th>Mode</th><th>File</th></tr></thead>
+    <tbody>${routes || `<tr><td colspan="3" class="empty">No routes. Add a file under <code>app/pages</code>.</td></tr>`}</tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Recent requests <span class="n">${snap.requests.length}</span></h2>
+  <div class="table"><table>
+    <thead><tr><th>Time</th><th>Method</th><th>Path</th><th class="num">Status</th><th class="num">Duration</th></tr></thead>
+    <tbody>${requests}</tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Errors <span class="n">${snap.errors.length}</span></h2>
+  ${errors}
+</section>`;
+}
+
+// `fragment` returns only the content that refreshes in place.
+export function renderDashboard(stats: DevStats, cache: CacheStats, fragment = false): string {
+  const body = `<div class="wrap" id="app">${content(stats, cache)}</div>`;
+  if (fragment) return body;
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta http-equiv="refresh" content="2" />
+<meta name="color-scheme" content="dark light" />
 <title>Kiln dashboard</title>
 <style>${CSS}</style>
 </head>
 <body>
-<header>
-  <h1>Kiln dashboard</h1>
-  <span>development only · ${esc(pathname)} · up ${uptime}s</span>
-</header>
-<main>
-  <div class="grid">
-    <div class="stat">Requests<b>${snap.total}</b></div>
-    <div class="stat">Failed (5xx)<b>${snap.failed}</b></div>
-    <div class="stat">Cache hit rate<b>${hitRate}%</b></div>
-    <div class="stat">Cache invalidations<b>${cache.invalidations}</b></div>
-  </div>
-
-  <section>
-    <h2>Routes</h2>
-    <table><thead><tr><th>Pattern</th><th>Mode</th><th>File</th></tr></thead><tbody>${routeRows()}</tbody></table>
-  </section>
-
-  <section>
-    <h2>Recent requests</h2>
-    <table><thead><tr><th>Time</th><th>Method</th><th>Path</th><th>Status</th><th>Duration</th></tr></thead><tbody>${requests}</tbody></table>
-  </section>
-
-  <section>
-    <h2>Recent errors</h2>
-    ${errors}
-  </section>
-</main>
+${body}
+<script>${SCRIPT}</script>
 </body>
 </html>`;
 }

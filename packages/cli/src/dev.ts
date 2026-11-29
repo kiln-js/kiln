@@ -8,7 +8,8 @@ import { paths } from "./paths";
 import { resolveEntries } from "./entries";
 import { loadEnvFiles } from "./env";
 import { log, box, colors, formatDuration } from "./log";
-import { printError, renderDevError } from "./errors";
+import { printError, toOverlayError } from "./errors";
+import { blankPage, injectOverlay, overlayPlugin } from "./overlay";
 import { assertVersionsMatch } from "./versions";
 import { preflightImports } from "./preflight";
 import { DevStats, renderDashboard } from "./dashboard";
@@ -61,6 +62,21 @@ function toError(err: unknown): Error {
     return error;
   }
   return new Error(String(err));
+}
+
+// Requests that want JSON get JSON errors. Pages get the overlay over a blank page.
+// Kiln's own endpoints and the data loader are JSON even when a browser opens them.
+function wantsJson(req: IncomingMessage, pathname: string): boolean {
+  if (pathname.startsWith("/api/") || pathname.startsWith("/__kiln/")) return true;
+  const accept = req.headers.accept ?? "";
+  return accept.includes("application/json") && !accept.includes("text/html");
+}
+
+// The page a failed request was for. Loader requests name it in ?path=.
+function pageFor(pathname: string, url: string, origin: string): string {
+  if (pathname !== "/__kiln/data") return pathname;
+  const path = new URL(url, origin).searchParams.get("path") ?? "/";
+  return new URL(path, origin).pathname;
 }
 
 function fixStack(vite: ViteDevServer, error: Error) {
@@ -130,9 +146,10 @@ export async function startDev(port: number) {
     const start = performance.now();
 
     if (pathname === "/__kiln" || pathname === "/__kiln/") {
+      const fragment = new URL(url, origin).searchParams.has("fragment");
       res.statusCode = 200;
       res.setHeader("content-type", "text/html; charset=utf-8");
-      res.end(renderDashboard(stats, buildCacheStats(), pathname));
+      res.end(renderDashboard(stats, buildCacheStats(), fragment));
       return;
     }
 
@@ -142,7 +159,7 @@ export async function startDev(port: number) {
 
       const isHtml = (response.headers.get("content-type") ?? "").includes("text/html");
       const body = isHtml
-        ? await vite.transformIndexHtml(url, await response.text())
+        ? injectOverlay(await vite.transformIndexHtml(url, await response.text()))
         : Buffer.from(await response.arrayBuffer());
 
       res.statusCode = response.status;
@@ -168,15 +185,19 @@ export async function startDev(port: number) {
       log.error(`${method} ${pathname} 500 ${formatDuration(ms)}`);
       printError(error, `${method} ${pathname}`);
 
-      if (pathname.startsWith("/api/")) {
+      const page = pageFor(pathname, url, origin);
+      const payload = toOverlayError(error, { method, pathname: page, forPath: page });
+
+      if (wantsJson(req, pathname)) {
         res.statusCode = 500;
         res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify({ error: error.message }));
+        res.end(JSON.stringify({ error: error.message, overlay: payload }));
         return;
       }
 
-      const page = renderDevError(error, { method, pathname });
-      const html = await vite.transformIndexHtml(url, page).catch(() => page);
+      // The page never rendered, so the overlay opens over a blank document.
+      const shell = blankPage(`${error.name}: ${error.message}`);
+      const html = injectOverlay(await vite.transformIndexHtml(url, shell).catch(() => shell), payload);
       res.statusCode = 500;
       res.setHeader("content-type", "text/html; charset=utf-8");
       res.end(html);
@@ -192,14 +213,18 @@ export async function startDev(port: number) {
   vite = await createViteServer({
     root: paths.root,
     appType: "custom",
-    plugins: kiln({
-      root: paths.root,
-      pagesDir: paths.pagesDir,
-      apiDir: paths.apiDir,
-      appDir: paths.appDir,
-    }),
+    plugins: [
+      ...kiln({
+        root: paths.root,
+        pagesDir: paths.pagesDir,
+        apiDir: paths.apiDir,
+        appDir: paths.appDir,
+      }),
+      overlayPlugin(),
+    ],
     logLevel: "warn",
-    server: { middlewareMode: true, hmr: { server } },
+    // Kiln's overlay replaces Vite's, so a compile error shows in one place.
+    server: { middlewareMode: true, hmr: { server, overlay: false } },
   });
 
   // Any change under app/ or packages/ makes the cached handler stale.

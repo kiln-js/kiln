@@ -1,7 +1,12 @@
 // packages/image/src/index.ts
 // Image optimization utilities, <Image /> component, and server handler for Kiln.
 
-import { createElement, type CSSProperties, type ImgHTMLAttributes } from "react";
+import { createElement, version as reactVersion, type CSSProperties, type ImgHTMLAttributes } from "react";
+
+// React 19 knows fetchPriority. React 18 warns about it and wants the lowercase attribute.
+const REACT_MAJOR = Number(reactVersion.split(".")[0]);
+const priorityAttribute = (value: string) =>
+  REACT_MAJOR >= 19 ? { fetchPriority: value } : { fetchpriority: value };
 
 export type ImageFormat = "avif" | "webp" | "jpeg" | "png" | "svg";
 
@@ -207,7 +212,7 @@ export function Image(props: KilnImageProps) {
     height,
     loading: priority ? "eager" : "lazy",
     decoding: priority ? "sync" : "async",
-    fetchPriority: priority ? "high" : "auto",
+    ...priorityAttribute(priority ? "high" : "auto"),
     style: combinedStyle,
   });
 }
@@ -290,10 +295,14 @@ export function inspectImageOptimization(
 }
 
 /**
- * Creates a standard Web Request -> Response handler for `/__kiln/image`.
+ * Creates the Request -> Response handler for `/__kiln/image`.
+ *
+ * It loads the source image and returns its bytes with cache headers. It does not
+ * resize or convert formats yet: that needs a native image library, and until one
+ * is wired in the response is the original file. `?inspect=1` returns the parsed
+ * parameters as JSON instead.
  */
 export function createImageHandler(config: ImageConfig = {}): (request: Request) => Promise<Response> {
-  const svgCache = new Map<string, string>();
   return async (request: Request): Promise<Response> => {
     const check = inspectImageOptimization(request, config);
     if (!check.ok) {
@@ -305,46 +314,39 @@ export function createImageHandler(config: ImageConfig = {}): (request: Request)
     if (url.searchParams.get("inspect") === "1" || (request.headers.get("accept") ?? "").includes("application/json")) {
       return Response.json(meta, {
         status: 200,
-        headers: {
-          "cache-control": meta.cacheControl,
-          vary: "Accept",
-          "x-kiln-image-format": meta.negotiatedFormat,
-          "x-kiln-image-savings": `${meta.estimatedSavingsPct}%`,
-        },
+        headers: { "cache-control": meta.cacheControl, vary: "Accept" },
       });
     }
 
-    const cacheKey = `${meta.width}|${meta.quality}|${meta.negotiatedFormat}|${meta.estimatedSavingsPct}`;
-    let svg = svgCache.get(cacheKey);
-    if (!svg) {
-      const height = Math.round(meta.width * 0.625);
-      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${meta.width} ${height}" width="${meta.width}" height="${height}">
-      <defs>
-        <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#141413" />
-          <stop offset="60%" stop-color="#1e1c1a" />
-          <stop offset="100%" stop-color="#2c1912" />
-        </linearGradient>
-      </defs>
-      <rect width="100%" height="100%" fill="url(#bg)" />
-      <circle cx="${Math.round(meta.width * 0.78)}" cy="${Math.round(height * 0.3)}" r="${Math.round(height * 0.22)}" fill="#ff5a1f" fill-opacity="0.22" />
-      <text x="32" y="${Math.round(height - 56)}" fill="#f5f5f4" font-family="monospace" font-size="16" font-weight="bold">@kiln-js/image [${meta.negotiatedFormat.toUpperCase()}]</text>
-      <text x="32" y="${Math.round(height - 30)}" fill="#a8a29e" font-family="monospace" font-size="13">${meta.width}w · q=${meta.quality} · -${meta.estimatedSavingsPct}% bytes</text>
-    </svg>`;
-      if (svgCache.size > 64) svgCache.delete(svgCache.keys().next().value!);
-      svgCache.set(cacheKey, svg);
+    const source = new URL(meta.originalUrl, request.url);
+    if (source.pathname.startsWith("/__kiln/")) {
+      return Response.json({ error: "Kiln endpoints cannot be used as image sources." }, { status: 400 });
     }
 
-    return new Response(svg, {
+    let upstream: Response;
+    try {
+      upstream = await fetch(source, { headers: { accept: "image/*" } });
+    } catch {
+      return Response.json({ error: `Could not reach ${meta.originalUrl}.` }, { status: 502 });
+    }
+    if (!upstream.ok) {
+      return Response.json(
+        { error: `Image ${meta.originalUrl} returned ${upstream.status}.` },
+        { status: upstream.status === 404 ? 404 : 502 }
+      );
+    }
+
+    const contentType = upstream.headers.get("content-type") ?? "application/octet-stream";
+    if (!contentType.startsWith("image/")) {
+      return Response.json({ error: `${meta.originalUrl} is not an image.` }, { status: 415 });
+    }
+
+    return new Response(await upstream.arrayBuffer(), {
       status: 200,
       headers: {
-        "content-type": "image/svg+xml; charset=utf-8",
+        "content-type": contentType,
         "cache-control": meta.cacheControl,
         vary: "Accept",
-        "x-kiln-image-format": meta.negotiatedFormat,
-        "x-kiln-image-width": String(meta.width),
-        "x-kiln-image-quality": String(meta.quality),
-        "x-kiln-image-savings": `${meta.estimatedSavingsPct}%`,
       },
     });
   };
