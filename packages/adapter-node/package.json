@@ -1,6 +1,6 @@
 {
   "name": "@kiln-js/adapter-node",
-  "version": "0.4.7",
+  "version": "0.4.7-b",
   "description": "Node.js production server for the Kiln framework",
   "license": "MIT",
   "type": "module",

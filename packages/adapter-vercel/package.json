@@ -1,6 +1,6 @@
 {
   "name": "@kiln-js/adapter-vercel",
-  "version": "0.4.7",
+  "version": "0.4.7-b",
   "description": "Vercel Edge output for the Kiln framework",
   "license": "MIT",
   "type": "module",
