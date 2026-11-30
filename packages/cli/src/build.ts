@@ -5,11 +5,12 @@ import { kiln } from "@kiln-js/vite-plugin";
 import { adaptVercel } from "@kiln-js/adapter-vercel";
 import { adaptNode } from "@kiln-js/adapter-node";
 import { adaptBun } from "@kiln-js/adapter-bun";
-import { paths, configuredAdapter, defaultPort } from "./paths";
+import { paths, defaultPort, configuredAdapter } from "./paths";
 import { resolveEntries } from "./entries";
 import { loadEnvFiles } from "./env";
-import { log, task, box, colors, formatBytes, formatDuration } from "./log";
+import { log, box, colors, task, formatBytes, formatDuration } from "./log";
 import { detectEngine } from "./engine";
+import { attachStylesheetsToEntry } from "./assets";
 
 const TARGETS = ["none", "vercel", "node", "bun"];
 
@@ -29,80 +30,75 @@ export async function runBuild(target = "none") {
 
   const total = performance.now();
   loadEnvFiles("production");
-
   const engine = detectEngine();
   const entries = resolveEntries();
-  const plugins = kiln({
-    root: paths.root,
-    pagesDir: paths.pagesDir,
-    apiDir: paths.apiDir,
-    appDir: paths.appDir,
-  });
+
+  // One plugin instance per build, because the two builds run at the same time.
+  const makePlugins = () =>
+    kiln({
+      root: paths.root,
+      pagesDir: paths.pagesDir,
+      apiDir: paths.apiDir,
+      appDir: paths.appDir,
+    });
 
   log.info(`Building for production ${colors.gray(`· target ${selected} · ${engine.label}`)}`);
 
-  await task("client bundle", () =>
-    build({
-      root: paths.root,
-      plugins,
-      logLevel: "warn",
-      build: {
-        outDir: paths.clientOut,
-        emptyOutDir: true,
-        manifest: true,
-        rollupOptions: { input: entries.client },
-      },
-    })
+  // The server bundle does not depend on the client output (it receives the asset
+  // paths at runtime), so both builds run together. They share one task because the
+  // spinner redraws a single line and two of them would overwrite each other.
+  await task("client + server bundles", () =>
+    Promise.all([
+      build({
+        root: paths.root,
+        plugins: makePlugins(),
+        logLevel: "warn",
+        build: {
+          outDir: paths.clientOut,
+          emptyOutDir: true,
+          manifest: true,
+          // One stylesheet, linked in <head> on every page. Page CSS is no longer
+          // fetched by JavaScript after the page has arrived.
+          cssCodeSplit: false,
+          // Skips gzipping every asset only to print its size.
+          reportCompressedSize: false,
+          rollupOptions: { input: entries.client },
+        },
+      }),
+      build({
+        root: paths.root,
+        plugins: makePlugins(),
+        logLevel: "warn",
+        build: {
+          ssr: entries.server,
+          outDir: paths.serverOut,
+          emptyOutDir: true,
+          reportCompressedSize: false,
+          rollupOptions: { output: { entryFileNames: "server.js" } },
+        },
+      }),
+    ])
   );
 
-  await task("server bundle", () =>
-    build({
-      root: paths.root,
-      plugins,
-      logLevel: "warn",
-      build: {
-        ssr: entries.server,
-        outDir: paths.serverOut,
-        emptyOutDir: true,
-        rollupOptions: { output: { entryFileNames: "server.js" } },
-      },
-    })
-  );
+  // Lists the single stylesheet under the entry, so `kiln start` and the adapters
+  // (which read entry.css) still link it.
+  attachStylesheetsToEntry(paths.clientOut, entries.clientRel);
+
+  const adapterOptions = {
+    root: paths.root,
+    clientOut: paths.clientOut,
+    serverOut: paths.serverOut,
+    clientRel: entries.clientRel,
+  };
 
   if (selected === "vercel") {
-    await task(`vercel output (${engine.bundler})`, () =>
-      adaptVercel({
-        root: paths.root,
-        clientOut: paths.clientOut,
-        serverOut: paths.serverOut,
-        clientRel: entries.clientRel,
-        bundler: engine.bundler,
-      })
-    );
+    await task(`vercel output (${engine.bundler})`, () => adaptVercel({ ...adapterOptions, bundler: engine.bundler }));
   }
-
   if (selected === "node") {
-    await task("node server", () =>
-      adaptNode({
-        root: paths.root,
-        clientOut: paths.clientOut,
-        serverOut: paths.serverOut,
-        clientRel: entries.clientRel,
-        port: defaultPort,
-      })
-    );
+    await task("node server", () => adaptNode({ ...adapterOptions, port: defaultPort }));
   }
-
   if (selected === "bun") {
-    await task("bun server", () =>
-      adaptBun({
-        root: paths.root,
-        clientOut: paths.clientOut,
-        serverOut: paths.serverOut,
-        clientRel: entries.clientRel,
-        port: defaultPort,
-      })
-    );
+    await task("bun server", () => adaptBun({ ...adapterOptions, port: defaultPort }));
   }
 
   const lines = [
